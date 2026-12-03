@@ -33,7 +33,6 @@ import {
   renderNginxRedirects,
   validateRedirects,
   type FlatRedirect,
-  type RedirectEntry,
 } from './redirects.ts'
 import { normalizeRoute, routeFromFilePath } from './routes.ts'
 
@@ -308,7 +307,7 @@ async function buildDocs(
   }
 
   const canonicalRoutes = new Set(Object.keys(pageMap))
-  const redirects = validateRedirects(siteRedirects as RedirectEntry[], {
+  const redirects = validateRedirects(siteRedirects, {
     canonicalRoutes,
   })
 
