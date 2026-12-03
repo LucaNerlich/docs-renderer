@@ -17,6 +17,8 @@ FROM nginx:stable-alpine AS runtime
 
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+# Prefer Coolify/nginx HTTP 301s from the redirects.ts inventory.
+COPY --from=build /app/dist/nginx-redirects.conf /etc/nginx/redirects.d/redirects.conf
 
 EXPOSE 80
 

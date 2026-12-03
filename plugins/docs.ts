@@ -27,7 +27,15 @@ import type {
   SiteConfig,
   TocHeading,
 } from '../src/lib/content.ts'
+import { redirects as siteRedirects } from '../redirects.ts'
 import { knownDemoNames, remarkDemoShortcodes } from './demo-shortcode.ts'
+import {
+  renderNginxRedirects,
+  validateRedirects,
+  type FlatRedirect,
+  type RedirectEntry,
+} from './redirects.ts'
+import { normalizeRoute, routeFromFilePath } from './routes.ts'
 
 type DocsLogger = Pick<Logger, 'warn'>
 
@@ -47,7 +55,9 @@ interface FolderConfig {
   hidden?: boolean
 }
 
-interface Frontmatter extends FolderConfig {}
+interface Frontmatter extends FolderConfig {
+  slug?: string
+}
 
 interface RawPage {
   absPath: string
@@ -84,6 +94,7 @@ interface BuiltDocs {
   nav: NavNode[]
   pageMap: Record<string, DocsPage>
   search: SearchItem[]
+  redirects: FlatRedirect[]
 }
 
 type InternalFolder = {
@@ -173,6 +184,11 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
           type: 'asset',
           fileName: 'search-index.json',
           source: JSON.stringify(searchIndex(model)),
+        })
+        this.emitFile({
+          type: 'asset',
+          fileName: 'nginx-redirects.conf',
+          source: renderNginxRedirects(model.redirects),
         })
       }
       return getModel().then(emit)
@@ -291,7 +307,12 @@ async function buildDocs(
     })
   }
 
-  return { site, nav, pageMap, search }
+  const canonicalRoutes = new Set(Object.keys(pageMap))
+  const redirects = validateRedirects(siteRedirects as RedirectEntry[], {
+    canonicalRoutes,
+  })
+
+  return { site, nav, pageMap, search, redirects }
 }
 
 interface ScanResult {
@@ -382,6 +403,7 @@ async function readPage(
     order: numberValue(data.order, 'order', rel, logger),
     draft: booleanValue(data.draft, 'draft', rel, logger),
     hidden: booleanValue(data.hidden, 'hidden', rel, logger),
+    slug: stringValue(data.slug, 'slug', rel, logger),
   }
 
   const tree = markdownParser.parse(parsed.content)
@@ -394,7 +416,10 @@ async function readPage(
   const isIndex = base.toLowerCase() === 'index'
   const segments = isIndex ? parts.slice(0, -1) : parts
   const folderSegments = isIndex ? segments : segments.slice(0, -1)
-  const route = segments.length > 0 ? `/${segments.join('/')}/` : '/'
+  const pathRoute = routeFromFilePath(relNoExt, isIndex)
+  const route = frontmatter.slug
+    ? normalizeRoute(frontmatter.slug, `${rel} slug`)
+    : pathRoute
 
   const chain = folderChain(rel).map((folder) => folders.get(folder) ?? {})
   const draft = frontmatter.draft === true || chain.some((folder) => folder.draft === true)
