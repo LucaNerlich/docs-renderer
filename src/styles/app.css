@@ -1,10 +1,11 @@
 .app-provider {
-  background: var(--bg);
-  color: var(--text);
+  min-height: 100vh;
 }
 
 .docs-shell {
   min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
 }
 
 /* Top bar */
@@ -497,10 +498,6 @@
   gap: 10px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--border);
-}
-
-.search-palette-input .search-field {
-  flex: 1;
 }
 
 .search-palette-input .key-hint {

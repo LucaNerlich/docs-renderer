@@ -1,4 +1,5 @@
-import { SearchField } from '@adobe/react-spectrum/SearchField'
+import { SearchField } from '@react-spectrum/s2/SearchField'
+import { style } from '@react-spectrum/s2/style' with { type: 'macro' }
 import Fuse from 'fuse.js'
 import { useEffect, useMemo, useState } from 'react'
 import type { FuseResult } from 'fuse.js'
@@ -131,9 +132,8 @@ export default function SearchPalette({ open, nav, onClose, navigate }: SearchPa
             placeholder="Search documentation..."
             value={query}
             onChange={updateQuery}
-            width="100%"
             autoFocus
-            UNSAFE_className="search-field"
+            styles={style({ width: 'full', flexGrow: 1, flexShrink: 1 })}
           />
           <kbd className="key-hint">Esc</kbd>
         </div>

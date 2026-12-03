@@ -7,7 +7,7 @@ A small static documentation site for markdown files. It uses Vite, React, React
 - The sidebar is a collapsible tree generated from the folder structure.
 - Search uses a local index generated at build time and fuzzy matching in the browser.
 - Mermaid diagrams are rendered to inline SVG at build time with [Pele](https://pele.run).
-- The UI is built with [React Spectrum](https://react-spectrum.adobe.com/).
+- The UI is built with [React Spectrum 2](https://react-spectrum.adobe.com/).
 
 ## Screenshots
 

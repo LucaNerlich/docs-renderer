@@ -1,6 +1,5 @@
-import { ActionButton } from '@adobe/react-spectrum/ActionButton'
-import { Provider } from '@adobe/react-spectrum/Provider'
-import { defaultTheme } from '@adobe/react-spectrum/defaultTheme'
+import { ActionButton } from '@react-spectrum/s2/ActionButton'
+import { Provider } from '@react-spectrum/s2/Provider'
 import { useCallback, useEffect, useState } from 'react'
 import { nav, pageMap, site } from 'virtual:docs'
 import SearchPalette from './components/SearchPalette'
@@ -170,6 +169,7 @@ export default function App({ initialPath }: AppProps) {
     // stored preference after hydration.
     setScheme(next)
     document.documentElement.dataset.theme = next
+    document.documentElement.dataset.colorScheme = next
   }, [])
 
   useEffect(() => {
@@ -184,6 +184,7 @@ export default function App({ initialPath }: AppProps) {
     setScheme((current) => {
       const next = current === 'dark' ? 'light' : 'dark'
       document.documentElement.dataset.theme = next
+      document.documentElement.dataset.colorScheme = next
       try {
         localStorage.setItem('docs-color-scheme', next)
       } catch {
@@ -202,10 +203,8 @@ export default function App({ initialPath }: AppProps) {
 
   return (
     <Provider
-      theme={defaultTheme}
+      locale="en-US"
       colorScheme={scheme}
-      scale="medium"
-      UNSAFE_className="app-provider"
     >
       <div className="docs-shell">
         <header className="topbar">
