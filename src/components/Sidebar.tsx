@@ -36,7 +36,6 @@ export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarPro
       stored.delete(id)
     }
     // The initial render must match the server, which starts fully expanded.
-    // oxlint-disable-next-line react/set-state-in-effect
     setCollapsed(stored)
   }, [nav, currentRoute])
 

@@ -209,10 +209,10 @@
   --pele-bg: var(--bg-subtle);
   --pele-fg: var(--text);
   --pele-muted: var(--text-muted);
-  --pele-line: var(--border-strong);
-  --pele-surface: var(--bg-subtle);
-  --pele-surface-alt: var(--bg-muted);
-  --pele-border: var(--border-strong);
+  --pele-line: var(--text-muted);
+  --pele-surface: var(--bg-muted);
+  --pele-surface-alt: var(--bg-elevated);
+  --pele-border: var(--text-faint);
   --pele-accent: var(--accent);
   --pele-font: var(--font-sans);
   --pele-font-mono: var(--font-mono);

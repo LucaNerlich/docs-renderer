@@ -9,6 +9,18 @@ A small static documentation site for markdown files. It uses Vite, React, React
 - Mermaid diagrams are rendered to inline SVG at build time with [Pele](https://pele.run).
 - The UI is built with [React Spectrum](https://react-spectrum.adobe.com/).
 
+## Screenshots
+
+![Documentation home page with the collapsible sidebar and table of contents](screenshots/home.webp)
+
+| Search | Dark mode |
+| --- | --- |
+| ![Fuzzy search palette showing section-level results](screenshots/search.webp) | ![Quadratic equations page in dark mode with a Mermaid diagram](screenshots/quadratic-dark.webp) |
+
+<p align="center">
+  <img src="screenshots/mobile.webp" width="320" alt="Mobile navigation drawer" />
+</p>
+
 ## Quick start
 
 ```sh

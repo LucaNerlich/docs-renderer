@@ -168,7 +168,6 @@ export default function App({ initialPath }: AppProps) {
 
     // The server always renders the light theme, so the client applies the
     // stored preference after hydration.
-    // oxlint-disable-next-line react/set-state-in-effect
     setScheme(next)
     document.documentElement.dataset.theme = next
   }, [])
