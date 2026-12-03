@@ -1,0 +1,11 @@
+/**
+ * Closed registry of interactive demo names that Markdown may embed via
+ * `{{demo:Name}}`. Keep this list in sync with `registry.ts`.
+ */
+export const DEMO_NAMES = ['CounterDemo'] as const
+
+export type DemoName = (typeof DEMO_NAMES)[number]
+
+export function isDemoName(name: string): name is DemoName {
+  return (DEMO_NAMES as readonly string[]).includes(name)
+}

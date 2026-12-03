@@ -27,6 +27,7 @@ import type {
   SiteConfig,
   TocHeading,
 } from '../src/lib/content.ts'
+import { knownDemoNames, remarkDemoShortcodes } from './demo-shortcode.ts'
 
 type DocsLogger = Pick<Logger, 'warn'>
 
@@ -457,6 +458,10 @@ async function renderMarkdown(source: string, context: RenderContext): Promise<R
     .use(remarkParse)
     .use(remarkGfm)
     .use(remarkMermaid, { sourceRel: context.sourceRel, logger: context.logger })
+    .use(remarkDemoShortcodes, {
+      sourceRel: context.sourceRel,
+      knownDemos: knownDemoNames(),
+    })
     .use(remarkExtract, state)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeRaw)

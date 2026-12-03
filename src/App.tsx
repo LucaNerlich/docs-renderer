@@ -1,11 +1,13 @@
 import { ActionButton } from '@react-spectrum/s2/ActionButton'
 import { Provider } from '@react-spectrum/s2/Provider'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import { nav, pageMap, site } from 'virtual:docs'
 import SearchPalette from './components/SearchPalette'
 import Sidebar from './components/Sidebar'
 import Toc from './components/Toc'
 import { ArrowIcon, BookIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from './components/Icons'
+import { demoLoaders, isDemoName } from './demos/registry'
 import type { DocsPage, NavPage } from './lib/content'
 import { flattenNav } from './lib/nav'
 
@@ -285,6 +287,40 @@ interface ArticleProps {
 }
 
 function Article({ page, previous, next }: ArticleProps) {
+  const contentRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const container = contentRef.current
+    if (!container) return
+
+    let cancelled = false
+    const roots: Root[] = []
+
+    const mountIslands = async () => {
+      const nodes = container.querySelectorAll<HTMLElement>('[data-demo]')
+      for (const element of nodes) {
+        const name = element.dataset.demo
+        if (!name || !isDemoName(name)) continue
+
+        const Component = await demoLoaders[name]()
+        if (cancelled) return
+
+        const root = createRoot(element)
+        roots.push(root)
+        root.render(<Component />)
+      }
+    }
+
+    void mountIslands()
+
+    return () => {
+      cancelled = true
+      for (const root of roots) {
+        queueMicrotask(() => root.unmount())
+      }
+    }
+  }, [page.html])
+
   return (
     <article className="doc">
       {page.breadcrumb.length > 0 && (
@@ -310,7 +346,11 @@ function Article({ page, previous, next }: ArticleProps) {
         <h1>{page.title}</h1>
       </header>
 
-      <div className="doc-content" dangerouslySetInnerHTML={{ __html: page.html }} />
+      <div
+        ref={contentRef}
+        className="doc-content"
+        dangerouslySetInnerHTML={{ __html: page.html }}
+      />
 
       {(previous || next) && (
         <nav className="pager" aria-label="Previous and next pages">
