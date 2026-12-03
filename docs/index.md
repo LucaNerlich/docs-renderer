@@ -28,3 +28,5 @@ A compact reference for the arithmetic and algebra you use every day. The pages 
 | `√` | Square root | `√9 = 3` |
 
 The site also has [a few proof sketches](/internal/proofs/) that are not shown in the sidebar, plus some older notes that are still marked as drafts and never published.
+
+Interactive React embeds use Markdown demo islands — see [Demo islands](demos/islands.md).

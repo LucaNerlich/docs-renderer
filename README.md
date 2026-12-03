@@ -4,6 +4,7 @@ A small static documentation site for markdown files. It uses Vite, React, React
 
 - Markdown pages are read from `docs/` at build time.
 - Every page is prerendered to static HTML.
+- Selected pages can embed interactive React demos via a Markdown shortcode (client islands; no MDX).
 - The sidebar is a collapsible tree generated from the folder structure.
 - Search uses a local index generated at build time and fuzzy matching in the browser.
 - Mermaid diagrams are rendered to inline SVG at build time with [Pele](https://pele.run).
@@ -31,11 +32,12 @@ npm run start
 `npm run start` and `npm run dev` both start Vite with hot reload. Page edits and `config.yaml` edits trigger a browser reload.
 
 ```sh
+npm run test
 npm run build
 npm run preview
 ```
 
-`npm run build` type-checks the app, builds the client, prerenders every page into `dist/`, and removes the temporary SSR bundle.
+`npm run test` checks demo shortcode parsing and fail-closed unknown-demo behaviour. `npm run build` type-checks the app, builds the client, prerenders every page into `dist/`, and removes the temporary SSR bundle.
 
 ## Docker
 
@@ -51,10 +53,12 @@ Open <http://localhost:8080>. The image uses a two-stage build: Node builds the 
 ```text
 docs/                  Markdown pages and folder configuration
 plugins/docs.ts        Build-time scanner, markdown renderer, nav and search index
+plugins/demo-shortcode.ts  Markdown `{{demo:Name}}` → island placeholder
 scripts/prerender.mjs  Renders every route into static HTML
 src/                   React application
-src/App.tsx            App shell and client-side router
+src/App.tsx            App shell, client-side router, demo island hydration
 src/components/        Sidebar, search palette, table of contents
+src/demos/             Closed registry of interactive React demos
 src/lib/content.ts     Shared content types
 src/styles/            Application and markdown styles
 ```
@@ -147,6 +151,34 @@ flowchart LR
 
 The diagram is rendered to inline SVG during the build. Colors and fonts are supplied by CSS variables on `.mermaid-diagram`, so diagrams follow light and dark mode without being re-rendered.
 
+### Interactive demo islands
+
+Embed a registered React demo with a shortcode **alone in its own paragraph**:
+
+```md
+Here is a live counter:
+
+{{demo:CounterDemo}}
+
+Continue with prose below.
+```
+
+Build-time behaviour:
+
+1. A remark step replaces `{{demo:Name}}` with a stable placeholder: `<div class="demo-island" data-demo="Name">…</div>`.
+2. The name must exist in the closed registry (`src/demos/names.ts` + `src/demos/registry.ts`). Unknown names **fail the build**.
+3. A shortcode that is not alone in its paragraph also **fails the build** (so embeds are never silently left as plain text).
+4. After the shell hydrates, the client loads the matching component (code-split) and mounts it into that placeholder.
+
+Adding a demo:
+
+1. Create `src/demos/YourDemo.tsx` (default export).
+2. Add `"YourDemo"` to `DEMO_NAMES` in `src/demos/names.ts`.
+3. Add a lazy loader in `src/demos/registry.ts`.
+4. Reference it from Markdown with `{{demo:YourDemo}}`.
+
+This is intentionally not MDX: authors pick from known names; there is no freeform JSX in Markdown. See `docs/demos/islands.md` for a working example.
+
 ## Search
 
 The build emits `dist/search-index.json` with one entry per page section. Search runs entirely in the browser with Fuse.js.
@@ -181,5 +213,5 @@ The header includes a light/dark toggle. The initial theme follows the operating
 ## Notes and limitations
 
 - Images should live in `public/` and be referenced with absolute paths such as `/diagram.png`. Relative images inside `docs/` are not copied.
-- There is no MDX or LaTeX support. Mathematics is written with plain text, code spans, or Mermaid diagrams.
+- There is no MDX or LaTeX support. Interactive embeds use the closed demo-island shortcode registry above. Mathematics is written with plain text, code spans, or Mermaid diagrams.
 - Asset URLs are absolute. If the site is deployed under a sub-path, set Vite's `base` option and update the generated asset paths.
