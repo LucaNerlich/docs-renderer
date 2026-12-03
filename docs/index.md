@@ -30,3 +30,5 @@ A compact reference for the arithmetic and algebra you use every day. The pages 
 The site also has [a few proof sketches](/internal/proofs/) that are not shown in the sidebar, plus some older notes that are still marked as drafts and never published.
 
 Interactive React embeds use Markdown demo islands — see [Demo islands](demos/islands.md).
+
+Frontmatter `slug` can publish a page at a URL that differs from its file path — see [Slug override example](demos/08-slug-example.md).

@@ -4,9 +4,11 @@ A small static documentation site for markdown files. It uses Vite, React, React
 
 - Markdown pages are read from `docs/` at build time.
 - Every page is prerendered to static HTML.
+- Frontmatter `slug` can override the filesystem URL (always trailing-slash); duplicate routes fail the build.
+- `redirects.ts` inventory emits nginx `return 301` rules for Coolify (HTML stubs are fallback-only).
 - Selected pages can embed interactive React demos via a Markdown shortcode (client islands; no MDX).
 - The sidebar is a collapsible tree generated from the folder structure.
-- Search uses a local index generated at build time and fuzzy matching in the browser.
+- Search uses a local index generated at build time and fuzzy matching in the browser (Fuse.js; no Algolia).
 - Mermaid diagrams are rendered to inline SVG at build time with [Pele](https://pele.run).
 - The UI is built with [React Spectrum 2](https://react-spectrum.adobe.com/).
 
@@ -37,7 +39,7 @@ npm run build
 npm run preview
 ```
 
-`npm run test` checks demo shortcode parsing and fail-closed unknown-demo behaviour. `npm run build` type-checks the app, builds the client, prerenders every page into `dist/`, and removes the temporary SSR bundle.
+`npm run test` checks demo shortcodes, route normalization, and fail-closed redirect validation. `npm run build` type-checks the app, builds the client, prerenders every page into `dist/`, emits `dist/nginx-redirects.conf`, and removes the temporary SSR bundle.
 
 ## Docker
 
@@ -46,15 +48,19 @@ docker build -t docs-renderer .
 docker run --rm -p 8080:80 docs-renderer
 ```
 
-Open <http://localhost:8080>. The image uses a two-stage build: Node builds the static site, then nginx serves `dist/` with clean directory routes, long-lived asset caching, and `404.html` for unknown paths.
+Open <http://localhost:8080>. The image uses a two-stage build: Node builds the static site, then nginx serves `dist/` with clean directory routes, long-lived asset caching, `404.html` for unknown paths, and exact-match `301` redirects from the build-emitted `nginx-redirects.conf` fragment.
 
 ## Project layout
 
 ```text
 docs/                  Markdown pages and folder configuration
+redirects.ts           Typed redirect inventory → nginx 301 snippet
 plugins/docs.ts        Build-time scanner, markdown renderer, nav and search index
+plugins/routes.ts      Trailing-slash route normalization + slug helpers
+plugins/redirects.ts   Expand / validate redirects + nginx emitter
 plugins/demo-shortcode.ts  Markdown `{{demo:Name}}` → island placeholder
 scripts/prerender.mjs  Renders every route into static HTML
+docker/nginx.conf      Includes /etc/nginx/redirects.d/*.conf
 src/                   React application
 src/App.tsx            App shell, client-side router, demo island hydration
 src/components/        Sidebar, search palette, table of contents
@@ -65,13 +71,14 @@ src/styles/            Application and markdown styles
 
 ## Writing pages
 
-Each markdown file in `docs/` becomes one page. Routes are based on the file path:
+Each markdown file in `docs/` becomes one page. By default the route follows the file path (always with a trailing slash):
 
 | File | Route |
 | --- | --- |
 | `docs/index.md` | `/` |
 | `docs/arithmetic/fractions.md` | `/arithmetic/fractions/` |
 | `docs/algebra/index.md` | `/algebra/` |
+| `docs/demos/08-slug-example.md` with `slug: /examples/custom-slug/` | `/examples/custom-slug/` |
 
 The first level-one heading is used as the page title and is removed from the rendered body. If there is no heading, the file name is used instead.
 
@@ -82,6 +89,7 @@ The first level-one heading is used as the page title and is removed from the re
 title: Solving quadratic equations
 description: A short description used for search results and page metadata.
 order: 2
+slug: /algebra/quadratic-equations/
 draft: false
 hidden: false
 ---
@@ -92,8 +100,11 @@ hidden: false
 | `title` | string | Overrides the first heading |
 | `description` | string | Page metadata and search description |
 | `order` | number | Sort position among sibling pages |
+| `slug` | string | Public URL override (normalized to leading + trailing `/`). Sidebar grouping still follows the filesystem folder. |
 | `draft` | boolean | Excludes the page from the build |
 | `hidden` | boolean | Removes the page from navigation but still builds it |
+
+Two pages that resolve to the same public route **fail the build** (including slug vs path collisions).
 
 ### Folder configuration
 
@@ -124,6 +135,31 @@ Pages and folders without an explicit order sort after ordered items, then alpha
 - A **hidden** page is rendered at its URL and included in the search index, but omitted from the sidebar and prev/next links.
 
 The demo content uses both: `docs/internal/` is hidden, and `docs/archive/` is a draft folder.
+
+### Redirects (`redirects.ts`)
+
+Keep abandoned public paths in a typed inventory at the repo root — same shape as lucanerlich.com:
+
+```ts
+type Redirect = { from: string | string[]; to: string }
+
+export const redirects: Redirect[] = [
+  { from: '/demos/08-slug-example/', to: '/examples/custom-slug/' },
+  { from: ['/legacy/slug-demo/', '/old/examples/custom-slug/'], to: '/examples/custom-slug/' },
+]
+```
+
+At build time the engine:
+
+1. Normalizes every `from` / `to` to a trailing-slash site path.
+2. **Fails the build** on duplicate `from`, `from` that shadows a canonical page route, missing `to` (not a page and not a redirect chain that reaches a page), cycles, self-redirects, or slash-invalid paths.
+3. Emits `dist/nginx-redirects.conf` with one `location = /path/ { return 301 /target/; }` per entry.
+
+**Production (Coolify):** the Docker image copies that fragment into `/etc/nginx/redirects.d/` and `docker/nginx.conf` includes it. Hard loads and bookmarks hit a real **HTTP 301**. The in-app SPA router only knows canonical `pageMap` routes — do not rely on client navigation for redirects.
+
+**Fallback only:** HTML meta-refresh stubs under `dist/<from>/` are optional for hosts without nginx. They are not the Coolify success criterion.
+
+When migrating a site, import or generate this inventory from the existing `redirects.ts` — do not hand-rewrite an ad-hoc nginx map as a second source of truth.
 
 ## Markdown
 
@@ -190,12 +226,14 @@ The build emits `dist/search-index.json` with one entry per page section. Search
 
 ## Static output
 
-Every page is written to its own directory:
+Every page is written to its own directory (slug routes included):
 
 ```text
 dist/index.html
 dist/algebra/quadratic-equations/index.html
+dist/examples/custom-slug/index.html
 dist/search-index.json
+dist/nginx-redirects.conf
 dist/404.html
 dist/assets/...
 ```
