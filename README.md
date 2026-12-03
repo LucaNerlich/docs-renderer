@@ -13,10 +13,10 @@ A small static documentation site for markdown files. It uses Vite, React, React
 
 ```sh
 npm install
-npm run dev
+npm run start
 ```
 
-`npm run dev` starts Vite with hot reload. Page edits and `config.yaml` edits trigger a browser reload.
+`npm run start` and `npm run dev` both start Vite with hot reload. Page edits and `config.yaml` edits trigger a browser reload.
 
 ```sh
 npm run build
@@ -24,6 +24,15 @@ npm run preview
 ```
 
 `npm run build` type-checks the app, builds the client, prerenders every page into `dist/`, and removes the temporary SSR bundle.
+
+## Docker
+
+```sh
+docker build -t docs-renderer .
+docker run --rm -p 8080:80 docs-renderer
+```
+
+Open <http://localhost:8080>. The image uses a two-stage build: Node builds the static site, then nginx serves `dist/` with clean directory routes, long-lived asset caching, and `404.html` for unknown paths.
 
 ## Project layout
 
