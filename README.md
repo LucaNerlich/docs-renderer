@@ -11,6 +11,8 @@ A small static documentation site for markdown files. It uses Vite, React, React
 - Search uses a local index generated at build time and fuzzy matching in the browser (Fuse.js; no Algolia).
 - Mermaid diagrams are rendered to inline SVG at build time with [Pele](https://pele.run).
 - The UI is built with [React Spectrum 2](https://react-spectrum.adobe.com/).
+- Prerendered pages keep a light HTML shell (no Spectrum chrome in static markup); page bodies stay out of the main client bundle and load on navigation.
+- Optional build-time image optimization (sharp) compresses/resizes rasters copied from `public/` into `dist/`.
 
 ## Screenshots
 
@@ -39,7 +41,7 @@ npm run build
 npm run preview
 ```
 
-`npm run test` checks demo shortcodes, route normalization, and fail-closed redirect validation. `npm run build` type-checks the app, builds the client, prerenders every page into `dist/`, emits `dist/nginx-redirects.conf`, and removes the temporary SSR bundle.
+`npm run test` checks demo shortcodes, route normalization, redirect validation, nav collapse helpers, and image optimization. `npm run build` type-checks the app, builds the client, prerenders every page into `dist/`, emits `dist/nginx-redirects.conf`, optimizes public rasters in `dist/` (unless disabled), and removes the temporary SSR bundle.
 
 ## Docker
 
@@ -59,6 +61,7 @@ plugins/docs.ts        Build-time scanner, markdown renderer, nav and search ind
 plugins/routes.ts      Trailing-slash route normalization + slug helpers
 plugins/redirects.ts   Expand / validate redirects + nginx emitter
 plugins/demo-shortcode.ts  Markdown `{{demo:Name}}` → island placeholder
+plugins/optimize-images.ts  Optional sharp resize/re-encode for dist rasters
 scripts/prerender.mjs  Renders every route into static HTML
 docker/nginx.conf      Includes /etc/nginx/redirects.d/*.conf
 src/                   React application
@@ -66,6 +69,7 @@ src/App.tsx            App shell, client-side router, demo island hydration
 src/components/        Sidebar, search palette, table of contents
 src/demos/             Closed registry of interactive React demos
 src/lib/content.ts     Shared content types
+src/lib/page-html.ts   On-demand page HTML cache (keeps bodies out of the JS bundle)
 src/styles/            Application and markdown styles
 ```
 
@@ -248,8 +252,32 @@ Design tokens live in `src/index.css` under `:root` and `html[data-theme="dark"]
 
 The header includes a light/dark toggle. The initial theme follows the operating system preference, and the choice is stored in `localStorage`.
 
+## Dist footprint
+
+On the small demo docs build in this repo (8 pages + 404), measured on disk after `pnpm build`:
+
+| Slice | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| All HTML pages | 106.2 KB | 84.9 KB | −20% |
+| Smallest HTML page | 7.8 KB | 5.3 KB | −32% |
+| Main client JS (`assets/index-*.js`) | 492.7 KB | 246.0 KB | −50% |
+| Search/Spectrum chunk (lazy) | — | 209.6 KB | deferred until search opens |
+| Total `dist/` | 676.8 KB | 606.9 KB | −10% |
+
+What changed:
+
+1. **Shell markup** — prerender uses plain HTML chrome (no Spectrum `Provider` / `ActionButton` class soup or Typekit preload on every page). Sidebar folders start collapsed except ancestors of the current route, so large nav trees do not repeat fully expanded markup on each page.
+2. **Client JS** — `pageMap` in the client bundle no longer embeds every page’s HTML (SSR still has full bodies for prerender). In-app navigation fetches the target page and reads `.doc-content`. Spectrum + Fuse load only with the search palette.
+3. **Images** — rasters under `public/` are resized/re-encoded into `dist/` with **sharp** after the Vite client build. The demo tree ships only `favicon.svg`, so image savings show up on sites that put photos/screenshots in `public/` (for example lucanerlich.com).
+
+### Image optimization (sharp, not ffmpeg)
+
+Still-image compress/resize is handled with [sharp](https://sharp.pixelplumbing.com/) (libvips). ffmpeg is not used: it is a full multimedia toolchain, heavier to install in Node/Docker builds, and unnecessary when the inputs are PNG/JPEG/WebP/AVIF documentation assets rather than video.
+
+Defaults: longest edge 1920px, quality 80, same file extension (URLs stay stable). Skip optimization with `DOCS_OPTIMIZE_IMAGES=0`. Override with `DOCS_IMAGE_MAX_WIDTH` and `DOCS_IMAGE_QUALITY`.
+
 ## Notes and limitations
 
-- Images should live in `public/` and be referenced with absolute paths such as `/diagram.png`. Relative images inside `docs/` are not copied.
+- Images should live in `public/` and be referenced with absolute paths such as `/diagram.png`. Relative images inside `docs/` are not copied. Build-time sharp optimization runs on rasters that Vite copies into `dist/`.
 - There is no MDX or LaTeX support. Interactive embeds use the closed demo-island shortcode registry above. Mathematics is written with plain text, code spans, or Mermaid diagrams.
 - Asset URLs are absolute. If the site is deployed under a sub-path, set Vite's `base` option and update the generated asset paths.

@@ -1,15 +1,15 @@
-import { ActionButton } from '@react-spectrum/s2/ActionButton'
-import { Provider } from '@react-spectrum/s2/Provider'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { nav, pageMap, site } from 'virtual:docs'
-import SearchPalette from './components/SearchPalette'
 import Sidebar from './components/Sidebar'
 import Toc from './components/Toc'
 import { ArrowIcon, BookIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from './components/Icons'
 import { demoLoaders, isDemoName } from './demos/registry'
 import type { DocsPage, NavPage } from './lib/content'
 import { flattenNav } from './lib/nav'
+import { ensurePageHtml, resolvePageHtml } from './lib/page-html'
+
+const SearchPalette = lazy(() => import('./components/SearchPalette'))
 
 const flatPages = flattenNav(nav)
 
@@ -27,6 +27,7 @@ export default function App({ initialPath }: AppProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [scheme, setScheme] = useState<'light' | 'dark'>('light')
+  const [htmlVersion, setHtmlVersion] = useState(0)
 
   const page = pageMap[route.pathname]
 
@@ -40,10 +41,26 @@ export default function App({ initialPath }: AppProps) {
     }
 
     const pathname = normalizePath(url.pathname)
-    window.history.pushState(null, '', `${pathname}${url.search}${url.hash}`)
-    setRoute({ pathname, hash: url.hash })
-    setSearchOpen(false)
-    setSidebarOpen(false)
+    const finish = () => {
+      window.history.pushState(null, '', `${pathname}${url.search}${url.hash}`)
+      setRoute({ pathname, hash: url.hash })
+      setSearchOpen(false)
+      setSidebarOpen(false)
+    }
+
+    if (pageMap[pathname]) {
+      void ensurePageHtml(pathname)
+        .then(() => {
+          setHtmlVersion((value) => value + 1)
+          finish()
+        })
+        .catch(() => {
+          window.location.assign(`${pathname}${url.search}${url.hash}`)
+        })
+      return
+    }
+
+    finish()
   }, [])
 
   useEffect(() => {
@@ -61,8 +78,22 @@ export default function App({ initialPath }: AppProps) {
 
   useEffect(() => {
     const onPopState = () => {
+      const pathname = normalizePath(window.location.pathname)
+      if (pageMap[pathname]) {
+        void ensurePageHtml(pathname)
+          .then(() => setHtmlVersion((value) => value + 1))
+          .catch(() => {
+            // Keep the route update even if content reload fails.
+          })
+          .finally(() => {
+            setRoute({ pathname, hash: window.location.hash })
+            setSidebarOpen(false)
+          })
+        return
+      }
+
       setRoute({
-        pathname: normalizePath(window.location.pathname),
+        pathname,
         hash: window.location.hash,
       })
       setSidebarOpen(false)
@@ -204,79 +235,85 @@ export default function App({ initialPath }: AppProps) {
       : undefined
 
   return (
-    <Provider
-      locale="en-US"
-      colorScheme={scheme}
-    >
-      <div className="docs-shell">
-        <header className="topbar">
-          <div className="topbar-left">
-            <div className="mobile-menu">
-              <ActionButton
-                isQuiet
-                aria-label="Open navigation"
-                onPress={() => setSidebarOpen(true)}
-              >
-                <MenuIcon />
-              </ActionButton>
-            </div>
-            <a className="brand" href="/">
-              <span className="brand-mark">
-                <BookIcon width={20} height={20} />
-              </span>
-              <span className="brand-title">{site.title}</span>
-            </a>
+    <div className="docs-shell" data-color-scheme={scheme}>
+      <header className="topbar">
+        <div className="topbar-left">
+          <div className="mobile-menu">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Open navigation"
+              onClick={() => setSidebarOpen(true)}
+            >
+              <MenuIcon />
+            </button>
           </div>
+          <a className="brand" href="/">
+            <span className="brand-mark">
+              <BookIcon width={20} height={20} />
+            </span>
+            <span className="brand-title">{site.title}</span>
+          </a>
+        </div>
 
+        <button
+          type="button"
+          className="search-trigger"
+          onClick={() => setSearchOpen(true)}
+          aria-label="Search documentation"
+        >
+          <SearchIcon className="search-trigger-icon" />
+          <span className="search-trigger-label">Search documentation</span>
+          <kbd className="search-trigger-kbd">⌘ K</kbd>
+        </button>
+
+        <div className="topbar-right">
           <button
             type="button"
-            className="search-trigger"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Search documentation"
+            className="icon-button"
+            aria-label={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            onClick={toggleScheme}
           >
-            <SearchIcon className="search-trigger-icon" />
-            <span className="search-trigger-label">Search documentation</span>
-            <kbd className="search-trigger-kbd">⌘ K</kbd>
+            {scheme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </button>
-
-          <div className="topbar-right">
-            <ActionButton
-              isQuiet
-              aria-label={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              onPress={toggleScheme}
-            >
-              {scheme === 'dark' ? <SunIcon /> : <MoonIcon />}
-            </ActionButton>
-          </div>
-        </header>
-
-        <div className={`docs-layout${page?.headings.length ? ' has-toc' : ''}`}>
-          <Sidebar
-            nav={nav}
-            currentRoute={route.pathname}
-            open={sidebarOpen}
-            onClose={() => setSidebarOpen(false)}
-          />
-
-          <main className="docs-main" id="main-content">
-            {page ? (
-              <Article page={page} previous={previousPage} next={nextPage} />
-            ) : (
-              <NotFound />
-            )}
-          </main>
-
-          {page && page.headings.length > 0 && <Toc headings={page.headings} />}
         </div>
+      </header>
+
+      <div className={`docs-layout${page?.headings.length ? ' has-toc' : ''}`}>
+        <Sidebar
+          nav={nav}
+          currentRoute={route.pathname}
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+        />
+
+        <main className="docs-main" id="main-content">
+          {page ? (
+            <Article
+              key={`${page.route}:${htmlVersion}`}
+              page={page}
+              previous={previousPage}
+              next={nextPage}
+            />
+          ) : (
+            <NotFound />
+          )}
+        </main>
+
+        {page && page.headings.length > 0 && <Toc headings={page.headings} />}
       </div>
 
-      <SearchPalette
-        open={searchOpen}
-        nav={nav}
-        onClose={() => setSearchOpen(false)}
-        navigate={navigate}
-      />
-    </Provider>
+      {searchOpen && (
+        <Suspense fallback={null}>
+          <SearchPalette
+            open={searchOpen}
+            nav={nav}
+            onClose={() => setSearchOpen(false)}
+            navigate={navigate}
+          />
+        </Suspense>
+      )}
+    </div>
   )
 }
 
@@ -288,10 +325,32 @@ interface ArticleProps {
 
 function Article({ page, previous, next }: ArticleProps) {
   const contentRef = useRef<HTMLDivElement>(null)
+  const [html, setHtml] = useState(() => resolvePageHtml(page))
+
+  useEffect(() => {
+    const resolved = resolvePageHtml(page)
+    if (resolved) {
+      setHtml(resolved)
+      return
+    }
+
+    let cancelled = false
+    void ensurePageHtml(page.route)
+      .then((loaded) => {
+        if (!cancelled) setHtml(loaded)
+      })
+      .catch(() => {
+        if (!cancelled) setHtml('')
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [page])
 
   useEffect(() => {
     const container = contentRef.current
-    if (!container) return
+    if (!container || !html) return
 
     let cancelled = false
     const roots: Root[] = []
@@ -319,7 +378,7 @@ function Article({ page, previous, next }: ArticleProps) {
         queueMicrotask(() => root.unmount())
       }
     }
-  }, [page.html])
+  }, [html])
 
   return (
     <article className="doc">
@@ -349,7 +408,7 @@ function Article({ page, previous, next }: ArticleProps) {
       <div
         ref={contentRef}
         className="doc-content"
-        dangerouslySetInnerHTML={{ __html: page.html }}
+        dangerouslySetInnerHTML={{ __html: html }}
       />
 
       {(previous || next) && (
