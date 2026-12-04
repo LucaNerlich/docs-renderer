@@ -36,12 +36,11 @@ npm run start
 `npm run start` and `npm run dev` both start Vite with hot reload. Page edits and `config.yaml` edits trigger a browser reload.
 
 ```sh
-npm run test
 npm run build
 npm run preview
 ```
 
-`npm run test` checks demo shortcodes, route normalization, redirect validation, nav helpers, SSI chrome helpers, and image optimization. `npm run build` type-checks the app, builds the client, prerenders every page into `dist/` with shared chrome fragments + SSI includes, emits `dist/nginx-redirects.conf`, optimizes public rasters in `dist/` (unless disabled), and removes the temporary SSR bundle. `npm run preview` expands those SSI includes so local preview matches Coolify/nginx.
+`npm run build` type-checks the app, builds the client, prerenders every page into `dist/` with shared chrome fragments + SSI includes, emits `dist/nginx-redirects.conf`, optimizes public rasters in `dist/` (unless disabled), and removes the temporary SSR bundle. `npm run preview` expands those SSI includes so local preview matches Coolify/nginx.
 
 ## Docker
 
