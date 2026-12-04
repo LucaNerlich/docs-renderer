@@ -209,6 +209,7 @@ hidden: false
 | `draft` | Whole folder skipped before reading pages or parsing frontmatter; descendants cannot opt back in |
 | `hidden` | Folder and descendants omitted from nav; pages still build and are searchable |
 | `description` | On **`docs/config.yaml` only**: site-wide description (also used as page fallback) |
+| `theme` | On **`docs/config.yaml` only**: CSS color token overrides (see [Theme](#theme)) |
 
 Root `docs/config.yaml` also supplies the site **title** (header / `<title>` suffix) when set.
 
@@ -348,7 +349,21 @@ Pages keep article markup inline and SSI-include shared chrome. After hydrate, t
 
 ## Theme
 
-Tokens in `src/index.css` (`:root` / `html[data-theme="dark"]`). Layout/search: `src/styles/app.css`. Markdown/Mermaid: `src/styles/markdown.css`. Lightbox (lazy): `src/styles/lightbox.css`. Light/dark toggle follows OS preference and stores the choice in `localStorage`.
+Base palette: tokens in `src/index.css` (`:root` / `html[data-theme="dark"]`). Layout/search: `src/styles/app.css`. Markdown/Mermaid: `src/styles/markdown.css`. Lightbox (lazy): `src/styles/lightbox.css`. Light/dark toggle follows OS preference and stores the choice in `localStorage`.
+
+Override color tokens in the **root** `docs/config.yaml` without touching CSS:
+
+```yaml
+theme:
+  light:
+    accent: "#0b6bcb"
+    accent-strong: "#095aa8"
+  dark:
+    accent: "#7ab8ff"
+    accent-strong: "#a5cfff"
+```
+
+Keys are token names without the `--` prefix (`accent`, `bg`, `text`, `border`, `code-bg`, `danger`, ...); values are any valid CSS color. The build emits a small CSS module imported after the base styles. Only the root config is read; `theme` in a nested folder config is ignored with a warning. Unknown tokens, non-string values, and values containing `;`, `{`, `}`, `<`, `>`, quotes, backslashes, comments or newlines fail the build.
 
 ## Notes
 
