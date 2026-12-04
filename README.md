@@ -210,9 +210,9 @@ Root `docs/config.yaml` also supplies the site **title** (header / `<title>` suf
 
 **Inheritance:** a page is draft/hidden if its own frontmatter sets it **or** any ancestor folder does. Sorting: explicit `order` first; unordered items after, then by title. Folder `index.md` pages default to first in their folder (`order: -1` unless overridden).
 
-**Sidebar expand:** folders start collapsed in SSI chrome and on first paint. After hydrate, a stored `localStorage` set (`docs-collapsed-folders`) wins when present; otherwise defaults apply — collapsed, plus `expanded: true` folders, plus ancestors of the current route so the active page stays visible.
+**Sidebar expand:** folders start collapsed at every nesting level in SSI chrome and on first paint. `expanded: true` opts in only that folder — nested children stay collapsed unless they also set `expanded: true`. After hydrate, a stored `localStorage` set (`docs-collapsed-folders-v2`) wins when present; otherwise defaults apply — collapsed, plus `expanded: true` folders, plus ancestors of the current route so the active page stays visible.
 
-Demo content: `docs/arithmetic/` sets `expanded: true`; `docs/internal/` is hidden; `docs/archive/` is draft.
+Demo content: `docs/arithmetic/` sets `expanded: true` (nested `docs/arithmetic/extra/` still starts collapsed); `docs/algebra/advanced/` is a nested folder without `expanded`; `docs/internal/` is hidden; `docs/archive/` is draft.
 
 ### Redirects
 
