@@ -128,6 +128,8 @@ plugins/docs.ts            Scanner, markdown, nav, search index
 plugins/routes.ts          Trailing-slash + slug helpers
 plugins/redirects.ts       Validate + emit nginx redirects
 plugins/demo-shortcode.ts  {{demo:Name}} → island placeholder
+plugins/obsidian.ts        Obsidian embeds, wiki links, callouts
+plugins/doc-images.ts      docs/ image lookup + content-hashed URLs
 plugins/optimize-images.ts sharp resize/re-encode in dist/
 plugins/ssi-preview.ts     Expand SSI for vite preview
 scripts/prerender.mjs      Static HTML + shared chrome SSI
@@ -145,8 +147,9 @@ Content is filesystem-based under `docs/`. There is no CMS: add or move Markdown
 | `docs/**/*.md` | One page each |
 | `docs/**/config.yaml` | Folder label, sort, visibility, sidebar expand |
 | `docs/config.yaml` | Site title + description (root folder config) |
+| `docs/**/_attachments/` | Obsidian attachments (images). Never pages, nav, or search; only referenced images are published |
 | `redirects.ts` | Abandoned public URLs → canonical routes (nginx 301s) |
-| `public/` | Static assets (images, etc.), referenced with absolute paths |
+| `public/` | Static assets, referenced with absolute paths (`/logo.png`) |
 
 Sidebar structure follows the **folder tree**, not slug overrides. Slugs change the public URL only.
 
@@ -241,6 +244,55 @@ HTML meta-refresh stubs under `dist/<from>/` are optional for hosts without ngin
 
 GFM (tables, task lists, fenced code). Code is highlighted at build time. Relative `.md` links rewrite to routes; external links open in a new tab; links to drafts warn.
 
+### Images
+
+Keep images next to the page under `docs/`, ideally in the page's `_attachments/` folder (Obsidian's default when `attachmentFolderPath` is `./_attachments`). Both syntaxes work:
+
+```md
+![[Pasted image 20261204114416.png]]
+![[diagram.svg|640]]            <!-- width; 640x320 sets width and height -->
+![[diagram.svg|Architecture]]   <!-- alt text -->
+![Architecture](./_attachments/diagram%20v2.png)
+![Architecture](<_attachments/diagram v2.png>)
+```
+
+Targets resolve like Obsidian: relative to the page, then the page's `_attachments/`, then from the `docs/` root, then a filename that is unique anywhere under `docs/`. Supported: png, jpg/jpeg, gif, webp, avif, apng, bmp, svg. Missing, ambiguous (same filename in several folders), draft-folder, or outside-`docs/` targets log a build warning and are left as written.
+
+Only images referenced by published pages are served (`npm run start`) and copied to `dist/assets/docs/<name>-<hash>.<ext>`. The content hash keeps URLs stable while the file is unchanged, so nginx can cache them as immutable. Raster images are then optimized with the rest of `dist/`. Images in `draft: true` folders are never published.
+
+`_attachments/` folders at any depth are attachment-only: Markdown files inside them never become pages, routes, nav entries, or search results, and no `config.yaml` is needed.
+
+Absolute paths (`/logo.png`) still point at `public/` and are left unchanged.
+
+### Obsidian links and callouts
+
+Wiki links resolve to page routes:
+
+```md
+[[Guide]]                  <!-- unique note name anywhere under docs/ -->
+[[customers/acme]]         <!-- explicit path; folders link to their index.md -->
+[[acme]]                   <!-- folder name matches its index.md if no acme.md exists -->
+[[Guide|read the guide]]   <!-- custom label -->
+[[Guide#Setup & Config]]   <!-- heading anchor (same ids as the page TOC) -->
+[[#Local heading]]         <!-- heading on the same page -->
+```
+
+Lookup order: relative to the page, from the `docs/` root, then a unique note name (or unique path suffix). Links to missing or draft pages, and ambiguous names, warn and render as plain text. Links to non-Markdown files (`[[report.pdf]]`) stay as written.
+
+Callouts use Obsidian syntax; `+`/`-` make them foldable (`<details>`, open/closed):
+
+```md
+> [!warning] Custom title
+> Body text.
+
+> [!faq]- Collapsed by default
+> Hidden until opened.
+```
+
+Types: note, abstract (summary, tldr), info, todo, tip (hint, important), success (check, done), question (help, faq), warning (caution, attention), failure (fail, missing), danger (error), bug, example, quote (cite). Unknown types use note styling.
+
+Not supported (left as plain text): note embeds `![[Other note]]`, `==highlights==`, `%% comments %%`.
+
 ### Mermaid
 
 ````md
@@ -279,6 +331,7 @@ dist/assets/chrome/{topbar,sidebar}.html
 dist/search-index.json
 dist/nginx-redirects.conf
 dist/404.html
+dist/assets/docs/...   images referenced from docs/
 dist/assets/...
 ```
 
@@ -290,6 +343,6 @@ Tokens in `src/index.css` (`:root` / `html[data-theme="dark"]`). Layout/search: 
 
 ## Notes
 
-- Put images in `public/` with absolute paths (`/diagram.png`). Relative images under `docs/` are not copied.
+- Put page images under `docs/` (see [Images](#images)); `public/` with absolute paths (`/diagram.png`) still works for site-wide assets.
 - No MDX or LaTeX. Math via plain text, code spans, or Mermaid.
 - Absolute asset URLs — for a sub-path deploy, set Vite `base` and update generated paths.
