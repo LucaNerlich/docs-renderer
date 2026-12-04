@@ -1,18 +1,51 @@
 # docs-renderer
 
-A small static documentation site for markdown files. It uses Vite, React, React Spectrum, and a build-time content pipeline.
+Static documentation site for Markdown. Vite + React + React Spectrum, with a build-time content pipeline.
 
-- Markdown pages are read from `docs/` at build time.
-- Every page is prerendered to static HTML.
-- Frontmatter `slug` can override the filesystem URL (always trailing-slash); duplicate routes fail the build.
-- `redirects.ts` inventory emits nginx `return 301` rules for Coolify (HTML stubs are fallback-only).
-- Selected pages can embed interactive React demos via a Markdown shortcode (client islands; no MDX).
-- The sidebar is a collapsible tree generated from the folder structure.
-- Search uses a local index generated at build time and fuzzy matching in the browser (Fuse.js; no Algolia).
-- Mermaid diagrams are rendered to inline SVG at build time with [Pele](https://pele.run).
-- The UI is built with [React Spectrum 2](https://react-spectrum.adobe.com/).
-- Prerendered pages keep the article body inline and reference shared chrome via nginx SSI (`/assets/chrome/topbar.html`, `sidebar.html`) so header/nav are fully SSR’d once, not duplicated per page. Page bodies stay out of the main client bundle and load on navigation.
-- Optional build-time image optimization (sharp) compresses/resizes rasters copied from `public/` into `dist/`.
+- Reads pages from `docs/` and prerenders every route to static HTML.
+- Trailing-slash routes; optional frontmatter `slug`; duplicate routes fail the build.
+- Shared topbar/sidebar via nginx SSI; article bodies stay out of the main client bundle.
+- Local Fuse.js search index; Mermaid → SVG via [Pele](https://pele.run); optional sharp image optimize.
+- Demo islands via `{{demo:Name}}` shortcodes (no MDX). UI: [React Spectrum 2](https://react-spectrum.adobe.com/).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph sources [Sources]
+    MD["docs/*.md + config.yaml"]
+    RED["redirects.ts"]
+    PUB["public/"]
+  end
+
+  subgraph pipeline [Build-time pipeline]
+    DOCS["docsPlugin\nscan · markdown · Pele · demos\nnav · search · redirect validate"]
+    CLIENT["Vite client build"]
+    SSR["Vite SSR build"]
+    PRERENDER["prerender.mjs\nHTML + SSI chrome"]
+    IMG["optimizeImagesPlugin\nsharp"]
+  end
+
+  subgraph output [Static output]
+    DIST["dist/\npages · chrome · search-index\nnginx-redirects.conf · assets"]
+  end
+
+  subgraph serve [Serve]
+    NGINX["nginx\nSSI · 301s · static files"]
+  end
+
+  MD --> DOCS
+  RED --> DOCS
+  PUB --> CLIENT
+  DOCS --> CLIENT
+  DOCS --> SSR
+  CLIENT --> IMG
+  CLIENT --> PRERENDER
+  SSR --> PRERENDER
+  IMG --> DIST
+  PRERENDER --> DIST
+  DIST --> NGINX
+```
 
 ## Screenshots
 
@@ -30,17 +63,52 @@ A small static documentation site for markdown files. It uses Vite, React, React
 
 ```sh
 npm install
-npm run start
-```
-
-`npm run start` and `npm run dev` both start Vite with hot reload. Page edits and `config.yaml` edits trigger a browser reload.
-
-```sh
+npm run start   # or: npm run dev
 npm run build
 npm run preview
 ```
 
-`npm run build` type-checks the app, builds the client, prerenders every page into `dist/` with shared chrome fragments + SSI includes, emits `dist/nginx-redirects.conf`, optimizes public rasters in `dist/` (unless disabled), and removes the temporary SSR bundle. `npm run preview` expands those SSI includes so local preview matches Coolify/nginx.
+`start` / `dev` run Vite with HMR (docs + `config.yaml` trigger full reload). `preview` expands SSI includes so local preview matches Coolify/nginx.
+
+## Build
+
+`npm run build` is:
+
+```sh
+tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.mjs
+```
+
+```mermaid
+flowchart TD
+  T["tsc -b"] --> VC["vite build (client)"]
+  VC --> VS["vite build --ssr → dist-ssr"]
+  VS --> PR["scripts/prerender.mjs"]
+  PR --> DONE["dist/ ready · dist-ssr removed"]
+
+  subgraph clientPlugins [During client Vite build]
+    DP["docsPlugin\nvirtual:docs · search-index.json\nnginx-redirects.conf"]
+    REACT["react + React Compiler"]
+    OPT["optimizeImagesPlugin\ncloseBundle: sharp on dist rasters"]
+  end
+
+  VC --- DP
+  VC --- REACT
+  VC --- OPT
+
+  subgraph prerenderSteps [prerender.mjs]
+    CH["Write assets/chrome/{topbar,sidebar}.html"]
+    PG["SSR each route → index.html with SSI includes"]
+    NF["Write 404.html"]
+    RM["Remove dist-ssr"]
+  end
+
+  PR --- CH
+  PR --- PG
+  PR --- NF
+  PR --- RM
+```
+
+Skip image optimize with `DOCS_OPTIMIZE_IMAGES=0`. Override with `DOCS_IMAGE_MAX_WIDTH` (default 1920) and `DOCS_IMAGE_QUALITY` (default 80).
 
 ## Docker
 
@@ -49,34 +117,28 @@ docker build -t docs-renderer .
 docker run --rm -p 8080:80 docs-renderer
 ```
 
-Open <http://localhost:8080>. The image uses a two-stage build: Node builds the static site, then nginx serves `dist/` with SSI for shared chrome, clean directory routes, long-lived asset caching, `404.html` for unknown paths, and exact-match `301` redirects from the build-emitted `nginx-redirects.conf` fragment.
+Node builds `dist/`; nginx serves it with SSI, clean directory routes, asset caching, `404.html`, and exact-match `301`s from `nginx-redirects.conf`.
 
 ## Project layout
 
 ```text
-docs/                  Markdown pages and folder configuration
-redirects.ts           Typed redirect inventory → nginx 301 snippet
-plugins/docs.ts        Build-time scanner, markdown renderer, nav and search index
-plugins/routes.ts      Trailing-slash route normalization + slug helpers
-plugins/redirects.ts   Expand / validate redirects + nginx emitter
-plugins/demo-shortcode.ts  Markdown `{{demo:Name}}` → island placeholder
-plugins/optimize-images.ts  Optional sharp resize/re-encode for dist rasters
-scripts/prerender.mjs  Renders every route into static HTML + shared chrome SSI
-scripts/chrome-ssi.mjs SSI include helpers
-docker/nginx.conf      SSI + /etc/nginx/redirects.d/*.conf
-src/                   React application
-src/App.tsx            App shell, client-side router, demo island hydration
-src/components/        Topbar, Sidebar, search palette, table of contents
-plugins/ssi-preview.ts Expand SSI includes for `vite preview`
-src/demos/             Closed registry of interactive React demos
-src/lib/content.ts     Shared content types
-src/lib/page-html.ts   On-demand page HTML cache (keeps bodies out of the JS bundle)
-src/styles/            Application and markdown styles
+docs/                      Markdown + folder config.yaml
+redirects.ts               Typed redirect inventory → nginx 301s
+plugins/docs.ts            Scanner, markdown, nav, search index
+plugins/routes.ts          Trailing-slash + slug helpers
+plugins/redirects.ts       Validate + emit nginx redirects
+plugins/demo-shortcode.ts  {{demo:Name}} → island placeholder
+plugins/optimize-images.ts sharp resize/re-encode in dist/
+plugins/ssi-preview.ts     Expand SSI for vite preview
+scripts/prerender.mjs      Static HTML + shared chrome SSI
+scripts/chrome-ssi.mjs     SSI include helpers
+docker/nginx.conf          SSI + redirects.d include
+src/                       React app, demos, styles
 ```
 
 ## Writing pages
 
-Each markdown file in `docs/` becomes one page. By default the route follows the file path (always with a trailing slash):
+Each `docs/**/*.md` file is one page. Default route follows the path (always trailing slash):
 
 | File | Route |
 | --- | --- |
@@ -85,14 +147,14 @@ Each markdown file in `docs/` becomes one page. By default the route follows the
 | `docs/algebra/index.md` | `/algebra/` |
 | `docs/demos/08-slug-example.md` with `slug: /examples/custom-slug/` | `/examples/custom-slug/` |
 
-The first level-one heading is used as the page title and is removed from the rendered body. If there is no heading, the file name is used instead.
+First `#` heading is the title (removed from the body); otherwise the file name is used. Duplicate public routes **fail the build**.
 
-### Page frontmatter
+### Frontmatter
 
 ```yaml
 ---
 title: Solving quadratic equations
-description: A short description used for search results and page metadata.
+description: Used for search results and page metadata.
 order: 2
 slug: /algebra/quadratic-equations/
 draft: false
@@ -100,50 +162,22 @@ hidden: false
 ---
 ```
 
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `title` | string | Overrides the first heading |
-| `description` | string | Page metadata and search description |
-| `order` | number | Sort position among sibling pages |
-| `slug` | string | Public URL override (normalized to leading + trailing `/`). Sidebar grouping still follows the filesystem folder. |
-| `draft` | boolean | Excludes the page from the build |
-| `hidden` | boolean | Removes the page from navigation but still builds it |
+| Key | Meaning |
+| --- | --- |
+| `title` | Overrides the first heading |
+| `description` | Metadata and search description |
+| `order` | Sort among siblings |
+| `slug` | Public URL override (`/…/`). Sidebar still follows the filesystem folder |
+| `draft` | Excluded from the build |
+| `hidden` | Built and searchable, omitted from nav / prev-next |
 
-Two pages that resolve to the same public route **fail the build** (including slug vs path collisions).
+### Folder `config.yaml`
 
-### Folder configuration
+Same keys as pages (`title`, `order`, `draft`, `hidden`), plus `description` on `docs/config.yaml` for the site description. `draft` / `hidden` inherit; a draft folder cannot be re-enabled by a child. Unordered items sort after ordered ones, then by title. Folder index pages default to first in their folder.
 
-Every folder, including `docs/`, can contain a `config.yaml`:
-
-```yaml
-title: Algebra
-order: 20
-draft: false
-hidden: false
-```
-
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `title` | string | Folder name in the sidebar and breadcrumbs |
-| `order` | number | Sort position among siblings |
-| `draft` | boolean | Excludes the whole folder from the build |
-| `hidden` | boolean | Hides the whole folder from navigation but still builds it |
-| `description` | string | Site description when used in `docs/config.yaml` |
-
-`draft` and `hidden` are inherited by descendants. A draft folder cannot be re-enabled by a child page.
-
-Pages and folders without an explicit order sort after ordered items, then alphabetically by title. Folder index pages get the first position in their folder by default.
-
-### Draft and hidden pages
-
-- A **draft** page is not rendered at all. It has no HTML file and is excluded from the sidebar and search index.
-- A **hidden** page is rendered at its URL and included in the search index, but omitted from the sidebar and prev/next links.
-
-The demo content uses both: `docs/internal/` is hidden, and `docs/archive/` is a draft folder.
+Demo content: `docs/internal/` is hidden; `docs/archive/` is draft.
 
 ### Redirects (`redirects.ts`)
-
-Keep abandoned public paths in a typed inventory at the repo root — same shape as lucanerlich.com:
 
 ```ts
 type Redirect = { from: string | string[]; to: string }
@@ -154,139 +188,61 @@ export const redirects: Redirect[] = [
 ]
 ```
 
-At build time the engine:
-
-1. Normalizes every `from` / `to` to a trailing-slash site path.
-2. **Fails the build** on duplicate `from`, `from` that shadows a canonical page route, missing `to` (not a page and not a redirect chain that reaches a page), cycles, self-redirects, or slash-invalid paths.
-3. Emits `dist/nginx-redirects.conf` with one `location = /path/ { return 301 /target/; }` per entry.
-
-**Production (Coolify):** the Docker image copies that fragment into `/etc/nginx/redirects.d/` and `docker/nginx.conf` includes it. Hard loads and bookmarks hit a real **HTTP 301**. The in-app SPA router only knows canonical `pageMap` routes — do not rely on client navigation for redirects.
-
-**Fallback only:** HTML meta-refresh stubs under `dist/<from>/` are optional for hosts without nginx. They are not the Coolify success criterion.
-
-When migrating a site, import or generate this inventory from the existing `redirects.ts` — do not hand-rewrite an ad-hoc nginx map as a second source of truth.
+Build normalizes paths, **fails** on duplicates / shadowed routes / missing targets / cycles / self-redirects, and emits `dist/nginx-redirects.conf`. Docker installs that fragment for real HTTP 301s. HTML meta-refresh stubs are fallback-only for hosts without nginx. Keep `redirects.ts` as the single source of truth.
 
 ## Markdown
 
-The renderer supports GitHub-Flavored Markdown, including tables, task lists, and fenced code blocks. Code blocks are syntax-highlighted at build time.
+GFM (tables, task lists, fenced code). Code is highlighted at build time. Relative `.md` links rewrite to routes; external links open in a new tab; links to drafts warn.
 
-Relative links to markdown files are rewritten to their routes:
-
-```md
-See [fractions](fractions.md) and [linear equations](../algebra/linear-equations.md).
-```
-
-External links open in a new tab. Links to draft pages produce a build warning.
-
-### Mermaid diagrams
-
-Use a `mermaid` code fence:
+### Mermaid
 
 ````md
 ```mermaid
 flowchart LR
-  A[Equation] --> B[Simplify]
-  B --> C[Solve]
+  A[Equation] --> B[Simplify] --> C[Solve]
 ```
 ````
 
-The diagram is rendered to inline SVG during the build. Colors and fonts are supplied by CSS variables on `.mermaid-diagram`, so diagrams follow light and dark mode without being re-rendered.
+Rendered to inline SVG at build time. Theme colors come from `.mermaid-diagram` CSS variables (light/dark without re-render).
 
-### Interactive demo islands
+### Demo islands
 
-Embed a registered React demo with a shortcode **alone in its own paragraph**:
+Shortcode alone in its own paragraph:
 
 ```md
-Here is a live counter:
-
 {{demo:CounterDemo}}
-
-Continue with prose below.
 ```
 
-Build-time behaviour:
-
-1. A remark step replaces `{{demo:Name}}` with a stable placeholder: `<div class="demo-island" data-demo="Name">…</div>`.
-2. The name must exist in the closed registry (`src/demos/names.ts` + `src/demos/registry.ts`). Unknown names **fail the build**.
-3. A shortcode that is not alone in its paragraph also **fails the build** (so embeds are never silently left as plain text).
-4. After the shell hydrates, the client loads the matching component (code-split) and mounts it into that placeholder.
-
-Adding a demo:
-
-1. Create `src/demos/YourDemo.tsx` (default export).
-2. Add `"YourDemo"` to `DEMO_NAMES` in `src/demos/names.ts`.
-3. Add a lazy loader in `src/demos/registry.ts`.
-4. Reference it from Markdown with `{{demo:YourDemo}}`.
-
-This is intentionally not MDX: authors pick from known names; there is no freeform JSX in Markdown. See `docs/demos/islands.md` for a working example.
+Unknown names or inline shortcodes **fail the build**. Register in `src/demos/names.ts` + `src/demos/registry.ts`, then hydrate client-side (code-split). Not MDX — see `docs/demos/islands.md`.
 
 ## Search
 
-The build emits `dist/search-index.json` with one entry per page section. Each section’s body text is capped (currently 600 characters) so large sites do not ship multi‑megabyte indexes. Search runs entirely in the browser with Fuse.js.
+`dist/search-index.json` — one entry per section, body text capped at 600 characters. Fuse.js in the browser.
 
-- `Ctrl+K` or `Cmd+K` opens the search palette.
-- `/` opens it when focus is not inside an input.
-- Arrow keys move between results; `Enter` opens the selected result.
-- Hidden pages are searchable. Draft pages are not.
+- `Ctrl/Cmd+K`, or `/` when not in an input
+- Arrows + Enter to open
+- Hidden pages searchable; drafts are not
 
 ## Static output
 
-Every page is written to its own directory (slug routes included):
-
 ```text
 dist/index.html
-dist/algebra/quadratic-equations/index.html
-dist/examples/custom-slug/index.html
-dist/assets/chrome/topbar.html
-dist/assets/chrome/sidebar.html
+dist/<route>/index.html
+dist/assets/chrome/{topbar,sidebar}.html
 dist/search-index.json
 dist/nginx-redirects.conf
 dist/404.html
 dist/assets/...
 ```
 
-Each page keeps full article markup (readable before JavaScript) and nginx SSI includes for the shared topbar and sidebar. Coolify’s static nginx enables `ssi on` for HTML; `vite preview` expands the same includes locally. After hydrate, the client personalizes active nav + folder collapse.
+Pages keep article markup inline and SSI-include shared chrome. After hydrate, the client updates active nav. Unknown URLs should serve `404.html`; if a host falls back to another page, the client uses `data-route` on `<html>` to recover without a hydration error.
 
-If a static host serves a fallback page for unknown URLs, the client detects the route mismatch from the `data-route` attribute on `<html>` and renders the correct page without a hydration error. Configure your host to use `404.html` for genuine 404 responses.
+## Theme
 
-## Customising the theme
+Tokens in `src/index.css` (`:root` / `html[data-theme="dark"]`). Layout/search: `src/styles/app.css`. Markdown/Mermaid: `src/styles/markdown.css`. Light/dark toggle follows OS preference and stores the choice in `localStorage`.
 
-Design tokens live in `src/index.css` under `:root` and `html[data-theme="dark"]`. Layout, navigation, and search styles are in `src/styles/app.css`. Markdown and Mermaid styles are in `src/styles/markdown.css`.
+## Notes
 
-The header includes a light/dark toggle. The initial theme follows the operating system preference, and the choice is stored in `localStorage`.
-
-## Dist footprint
-
-On the small demo docs build in this repo (8 pages + 404), measured on disk after `pnpm build` (vs #6 collapsed-sidebar shell on the same tree):
-
-| Slice | Before (#6) | After (SSI chrome) | Change |
-| --- | ---: | ---: | ---: |
-| All page HTML | 82.9 KB | 51.3 KB | −38% |
-| Shared chrome (`assets/chrome/*`) | — | ~4.1 KB once | not per page |
-| `search-index.json` | 18.6 KB | 14.9 KB | −20% (600 char text cap) |
-| Main client JS | ~240 KB | ~240 KB | unchanged |
-| Total `dist/` (file sum) | 592.6 KB | 562.0 KB | −5% |
-
-On large sites the HTML win scales with page count × former per-page chrome (often ~10 KB+ / page after #6).
-
-Earlier #6 cut Spectrum-in-HTML, deferred search, and dropped page bodies from the client `pageMap`. This pass stores topbar + full nav once and SSI-includes them.
-
-What changed:
-
-1. **Shared SSI chrome** — full SSR topbar + sidebar emitted once under `assets/chrome/`; pages keep article/TOC inline and `<!--#include virtual="..." -->` for chrome (Coolify nginx).
-2. **Search index** — per-section text capped at 600 characters (enough for Fuse + snippets).
-3. **Images** — rasters under `public/` are resized/re-encoded into `dist/` with **sharp** after the Vite client build (same-format; WebP/AVIF alternate emit + `<picture>` rewrite is a follow-up). The demo tree ships only `favicon.svg`, so image savings show up on sites that put photos/screenshots in `public/`.
-
-No site footer lives in this engine yet (cutover sites may add one); search UI stays a lazy client island opened from the shared topbar trigger.
-
-### Image optimization (sharp, not ffmpeg)
-
-Still-image compress/resize is handled with [sharp](https://sharp.pixelplumbing.com/) (libvips). ffmpeg is not used: it is a full multimedia toolchain, heavier to install in Node/Docker builds, and unnecessary when the inputs are PNG/JPEG/WebP/AVIF documentation assets rather than video.
-
-Defaults: longest edge 1920px, quality 80, same file extension (URLs stay stable). Skip optimization with `DOCS_OPTIMIZE_IMAGES=0`. Override with `DOCS_IMAGE_MAX_WIDTH` and `DOCS_IMAGE_QUALITY`.
-
-## Notes and limitations
-
-- Images should live in `public/` and be referenced with absolute paths such as `/diagram.png`. Relative images inside `docs/` are not copied. Build-time sharp optimization runs on rasters that Vite copies into `dist/`.
-- There is no MDX or LaTeX support. Interactive embeds use the closed demo-island shortcode registry above. Mathematics is written with plain text, code spans, or Mermaid diagrams.
-- Asset URLs are absolute. If the site is deployed under a sub-path, set Vite's `base` option and update the generated asset paths.
+- Put images in `public/` with absolute paths (`/diagram.png`). Relative images under `docs/` are not copied.
+- No MDX or LaTeX. Math via plain text, code spans, or Mermaid.
+- Absolute asset URLs — for a sub-path deploy, set Vite `base` and update generated paths.
