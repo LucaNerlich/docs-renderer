@@ -230,18 +230,23 @@
   padding-left: 29px;
 }
 
-.nav-link:hover,
-.nav-folder:hover {
+.nav-link:hover {
   background: var(--bg-muted);
   color: var(--text-strong);
 }
 
+.nav-folder:hover {
+  background: var(--bg-muted);
+  color: var(--nav-folder-color, var(--text-strong));
+}
+
 .nav-folder {
+  color: var(--nav-folder-color, var(--text));
   font-weight: 600;
 }
 
 .nav-folder.is-active {
-  color: var(--text-strong);
+  color: var(--nav-folder-color, var(--text-strong));
 }
 
 .nav-link.is-active {

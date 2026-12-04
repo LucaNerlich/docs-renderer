@@ -77,7 +77,7 @@ export function parseThemeConfig(value: unknown, source: string): ThemeConfig | 
         throw new Error(`[docs] ${source}: "theme.${mode}.${token}" is set more than once`)
       }
       seen.add(token)
-      colors[token] = cssValue(rawValue, `theme.${mode}.${token}`, source)
+      colors[token] = parseCssValue(rawValue, `theme.${mode}.${token}`, source)
     }
     if (seen.size > 0) theme[mode] = colors
   }
@@ -110,7 +110,8 @@ function normalizeToken(raw: string, source: string): ThemeToken {
   return token as ThemeToken
 }
 
-function cssValue(value: unknown, key: string, source: string): string {
+/** Validate a single CSS value used in generated markup or styles. */
+export function parseCssValue(value: unknown, key: string, source: string): string {
   if (typeof value !== 'string') {
     throw new Error(`[docs] ${source}: "${key}" must be a CSS value string`)
   }
