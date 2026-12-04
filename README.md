@@ -202,7 +202,7 @@ hidden: false
 | `title` | Folder label in sidebar and breadcrumbs (defaults to a humanized folder name) |
 | `order` | Sort among sibling folders/pages (lower first) |
 | `expanded` | Sidebar starts open for this folder (`true`). Default is collapsed |
-| `draft` | Whole folder excluded from the build; descendants cannot opt back in |
+| `draft` | Whole folder skipped before reading pages or parsing frontmatter; descendants cannot opt back in |
 | `hidden` | Folder and descendants omitted from nav; pages still build and are searchable |
 | `description` | On **`docs/config.yaml` only**: site-wide description (also used as page fallback) |
 

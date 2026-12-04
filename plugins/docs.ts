@@ -241,7 +241,7 @@ async function buildDocs(
     throw new Error(`[docs] Documentation directory not found: ${docsRoot}`)
   }
 
-  const { folders, files } = await scanDocs(docsRoot, logger)
+  const { folders, files, draftFolders } = await scanDocs(docsRoot, logger)
   const rootConfig = folders.get('') ?? {}
   const site: SiteConfig = {
     title: rootConfig.title ?? options.siteTitle ?? 'Documentation',
@@ -284,6 +284,7 @@ async function buildDocs(
       sourceRel: page.rel,
       routeMap,
       draftKeys,
+      draftFolders,
       description: page.description,
       logger,
     })
@@ -341,15 +342,22 @@ async function buildDocs(
 interface ScanResult {
   folders: Map<string, FolderConfig>
   files: string[]
+  draftFolders: Set<string>
 }
 
 async function scanDocs(rootDir: string, logger: DocsLogger): Promise<ScanResult> {
   const folders = new Map<string, FolderConfig>()
   const files: string[] = []
+  const draftFolders = new Set<string>()
 
   async function walk(dir: string) {
     const relDir = toPosix(path.relative(rootDir, dir))
-    folders.set(relDir, await readFolderConfig(dir, relDir, logger))
+    const config = await readFolderConfig(dir, relDir, logger)
+    folders.set(relDir, config)
+    if (config.draft === true) {
+      draftFolders.add(relDir)
+      return
+    }
 
     const entries = await fs.readdir(dir, { withFileTypes: true })
     for (const entry of entries) {
@@ -364,7 +372,7 @@ async function scanDocs(rootDir: string, logger: DocsLogger): Promise<ScanResult
   }
 
   await walk(rootDir)
-  return { folders, files }
+  return { folders, files, draftFolders }
 }
 
 async function readFolderConfig(
@@ -485,6 +493,7 @@ interface RenderContext {
   sourceRel: string
   routeMap: Map<string, string>
   draftKeys: Set<string>
+  draftFolders: Set<string>
   description: string
   logger: DocsLogger
 }
@@ -653,7 +662,12 @@ function rehypeDocLinks(context: RenderContext) {
         return
       }
 
-      if (context.draftKeys.has(key)) {
+      if (
+        context.draftKeys.has(key) ||
+        [...context.draftFolders].some((folder) =>
+          folder === '' || key === folder || key.startsWith(`${folder}/`),
+        )
+      ) {
         context.logger.warn(
           `[docs] ${context.sourceRel}: link points to a draft page (${pathname})`,
         )
