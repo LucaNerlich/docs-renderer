@@ -178,18 +178,14 @@ export default function App({ initialPath }: AppProps) {
   useEffect(() => {
     if (!searchOpen) return
 
-    const { body, documentElement } = document
-    const previousBodyOverflow = body.style.overflow
-    const previousHtmlOverflow = documentElement.style.overflow
-
-    // scrollbar-gutter: stable on html/body keeps layout width when the
-    // scrollbar is suppressed by overflow:hidden.
-    body.style.overflow = 'hidden'
+    // Lock the viewport scrollport only. Also locking body can create a
+    // second scroll container and fight scrollbar-gutter: stable on html.
+    const { documentElement } = document
+    const previousOverflow = documentElement.style.overflow
     documentElement.style.overflow = 'hidden'
 
     return () => {
-      body.style.overflow = previousBodyOverflow
-      documentElement.style.overflow = previousHtmlOverflow
+      documentElement.style.overflow = previousOverflow
     }
   }, [searchOpen])
 
