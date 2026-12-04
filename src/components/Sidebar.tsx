@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { NavNode } from '../lib/content'
-import { ancestorFolderIds, initialCollapsedFolders } from '../lib/nav'
+import { ancestorFolderIds } from '../lib/nav'
 import { ChevronIcon, CloseIcon } from './Icons'
 
 const STORAGE_KEY = 'docs-collapsed-folders'
@@ -12,14 +12,19 @@ interface SidebarProps {
   onClose: () => void
 }
 
+/**
+ * Shared SSI chrome ships the full nav tree once (all folders expanded, no
+ * active route). First paint / hydrate must match that markup; personalization
+ * (active link + collapsed folders) runs after mount.
+ */
 export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(() =>
-    initialCollapsedFolders(nav, currentRoute),
-  )
-  const activeFolders = new Set(ancestorFolderIds(nav, currentRoute))
+  const [personalized, setPersonalized] = useState(false)
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
 
   useEffect(() => {
-    const next = initialCollapsedFolders(nav, currentRoute)
+    // Shared SSI chrome ships every folder expanded. Keep that default so
+    // hydrate does not collapse the tree; only apply the user's stored prefs.
+    const next = new Set<string>()
     try {
       const raw = localStorage.getItem(STORAGE_KEY)
       if (raw) {
@@ -37,8 +42,8 @@ export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarPro
     for (const id of ancestorFolderIds(nav, currentRoute)) {
       next.delete(id)
     }
-    // Match the server (ancestors open, everything else collapsed), then apply storage.
     setCollapsed(next)
+    setPersonalized(true)
   }, [nav, currentRoute])
 
   const toggleFolder = (id: string) => {
@@ -54,6 +59,11 @@ export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarPro
       return next
     })
   }
+
+  const activeRoute = personalized ? currentRoute : ''
+  const activeFolders = personalized
+    ? new Set(ancestorFolderIds(nav, currentRoute))
+    : new Set<string>()
 
   return (
     <>
@@ -82,7 +92,7 @@ export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarPro
                 <NavNodeView
                   key={node.id}
                   node={node}
-                  currentRoute={currentRoute}
+                  currentRoute={activeRoute}
                   activeFolders={activeFolders}
                   collapsed={collapsed}
                   onToggle={toggleFolder}
