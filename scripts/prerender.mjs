@@ -2,6 +2,8 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+const PAGE_DATA_SCRIPT_ID = 'docs-page-data'
+
 const root = process.cwd()
 const distDir = path.resolve(root, process.env.DOCS_DIST_DIR ?? 'dist')
 const ssrDir = path.resolve(root, process.env.DOCS_SSR_DIR ?? 'dist-ssr')
@@ -27,6 +29,7 @@ for (const route of routes) {
     title,
     description,
     route,
+    page: rendered.page,
   })
 
   const outFile =
@@ -45,6 +48,7 @@ const notFoundHtml = inject(template, {
   title: `Page not found · ${site.title}`,
   description: site.description,
   route: '/__not-found__/',
+  page: null,
 })
 await fs.writeFile(path.join(distDir, '404.html'), notFoundHtml)
 
@@ -52,7 +56,7 @@ await fs.rm(ssrDir, { recursive: true, force: true })
 
 console.log(`Prerendered ${written} documentation pages to ${path.relative(root, distDir)}/`)
 
-function inject(template, { body, title, description, route }) {
+function inject(template, { body, title, description, route, page }) {
   const safeTitle = escapeHtml(title)
   const safeDescription = escapeHtml(description)
   const safeRoute = escapeHtml(route)
@@ -74,6 +78,16 @@ function inject(template, { body, title, description, route }) {
   ].join('\n    ')
 
   html = html.replace('</head>', `    ${meta}\n  </head>`)
+
+  if (page) {
+    // Escape `<` so JSON cannot break out of the script element.
+    const payload = JSON.stringify(page).replace(/</g, '\\u003c')
+    html = html.replace(
+      '</head>',
+      `    <script type="application/json" id="${PAGE_DATA_SCRIPT_ID}">${payload}</script>\n  </head>`,
+    )
+  }
+
   html = html.replace('<div id="root"></div>', `<div id="root">${body}</div>`)
 
   return html

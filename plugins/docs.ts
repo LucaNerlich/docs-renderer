@@ -27,6 +27,7 @@ import type {
   SiteConfig,
   TocHeading,
 } from '../src/lib/content.ts'
+import { pageDataFileName } from './page-data-path.ts'
 import { redirects as siteRedirects } from '../redirects.ts'
 import { knownDemoNames, remarkDemoShortcodes } from './demo-shortcode.ts'
 import {
@@ -35,6 +36,9 @@ import {
   type FlatRedirect,
 } from './redirects.ts'
 import { normalizeRoute, routeFromFilePath } from './routes.ts'
+
+/** Soft cap for Fuse index snippet size (chars). */
+const SEARCH_TEXT_LIMIT = 1000
 
 type DocsLogger = Pick<Logger, 'warn'>
 
@@ -135,7 +139,9 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
     async load(id) {
       if (id !== RESOLVED_ID) return null
       const model = await getModel()
-      return serializeModel(model)
+      // Client builds omit page HTML so the SPA bundle stays small; SSR keeps
+      // full bodies for prerender. Bodies ship as `_page-data/*.json` (+ bootstrap).
+      return serializeModel(model, { includeHtml: isSsr })
     },
 
     configureServer(server) {
@@ -157,22 +163,50 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
       server.watcher.on('change', scheduleReload)
       server.watcher.on('unlink', scheduleReload)
 
-      const searchPath = `${server.config.base}search-index.json`.replace(/\/{2,}/g, '/')
+      const base = server.config.base.endsWith('/')
+        ? server.config.base
+        : `${server.config.base}/`
+      const searchPath = `${base}search-index.json`.replace(/\/{2,}/g, '/')
+      const pageDataPrefix = `${base}_page-data/`.replace(/\/{2,}/g, '/')
 
       server.middlewares.use((req, res, next) => {
         const pathname = req.url?.split('?')[0]
-        if (pathname !== searchPath) {
+        if (!pathname) {
           next()
           return
         }
 
-        getModel()
-          .then((model) => {
-            res.setHeader('Content-Type', 'application/json; charset=utf-8')
-            res.setHeader('Cache-Control', 'no-store')
-            res.end(JSON.stringify(searchIndex(model)))
-          })
-          .catch(next)
+        if (pathname === searchPath) {
+          getModel()
+            .then((model) => {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.setHeader('Cache-Control', 'no-store')
+              res.end(JSON.stringify(searchIndex(model)))
+            })
+            .catch(next)
+          return
+        }
+
+        if (pathname.startsWith(pageDataPrefix) && pathname.endsWith('.json')) {
+          const slug = pathname.slice(pageDataPrefix.length, -'.json'.length)
+          const route = slug === 'index' ? '/' : `/${slug}/`
+          getModel()
+            .then((model) => {
+              const page = model.pageMap[route]
+              if (!page) {
+                res.statusCode = 404
+                res.end('Not found')
+                return
+              }
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.setHeader('Cache-Control', 'no-store')
+              res.end(JSON.stringify(page))
+            })
+            .catch(next)
+          return
+        }
+
+        next()
       })
     },
 
@@ -189,6 +223,13 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
           fileName: 'nginx-redirects.conf',
           source: renderNginxRedirects(model.redirects),
         })
+        for (const [route, page] of Object.entries(model.pageMap)) {
+          this.emitFile({
+            type: 'asset',
+            fileName: pageDataFileName(route),
+            source: JSON.stringify(page),
+          })
+        }
       }
       return getModel().then(emit)
     },
@@ -199,11 +240,20 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
   }
 }
 
-function serializeModel(model: BuiltDocs): string {
+function serializeModel(model: BuiltDocs, options: { includeHtml: boolean }): string {
+  const pageMap = options.includeHtml
+    ? model.pageMap
+    : Object.fromEntries(
+        Object.entries(model.pageMap).map(([route, page]) => [
+          route,
+          { ...page, html: '' },
+        ]),
+      )
+
   return [
     `export const site = ${JSON.stringify(model.site)};`,
     `export const nav = ${JSON.stringify(model.nav)};`,
-    `export const pageMap = ${JSON.stringify(model.pageMap)};`,
+    `export const pageMap = ${JSON.stringify(pageMap)};`,
   ].join('\n')
 }
 
@@ -554,7 +604,7 @@ function remarkExtract(state: ExtractState) {
 
     let current: Section = { section: '', parts: [] }
     const flush = () => {
-      const text = cleanText(current.parts.join(' ')).slice(0, 2400)
+      const text = cleanText(current.parts.join(' ')).slice(0, SEARCH_TEXT_LIMIT)
       if (text || current.section) {
         state.chunks.push({ section: current.section, slug: current.slug, text })
       }

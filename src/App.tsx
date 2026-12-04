@@ -1,16 +1,19 @@
 import { Provider } from '@react-spectrum/s2/Provider'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { nav, pageMap, site } from 'virtual:docs'
-import SearchPalette from './components/SearchPalette'
 import Sidebar from './components/Sidebar'
 import Toc from './components/Toc'
 import { ArrowIcon, BookIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from './components/Icons'
 import { demoLoaders, isDemoName } from './demos/registry'
 import type { DocsPage, NavPage } from './lib/content'
 import { flattenNav } from './lib/nav'
+import { fetchPageData, readBootstrappedPage } from './lib/page-data'
+
+const SearchPalette = lazy(() => import('./components/SearchPalette'))
 
 const flatPages = flattenNav(nav)
+const pageCache = new Map<string, DocsPage>()
 
 interface AppProps {
   initialPath?: string
@@ -26,8 +29,11 @@ export default function App({ initialPath }: AppProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [scheme, setScheme] = useState<'light' | 'dark'>('light')
+  const [page, setPage] = useState<DocsPage | undefined>(() =>
+    resolvePage(initialRoute(initialPath).pathname),
+  )
 
-  const page = pageMap[route.pathname]
+  const stub = pageMap[route.pathname]
 
   const navigate = useCallback((to: string) => {
     if (typeof window === 'undefined') return
@@ -71,6 +77,31 @@ export default function App({ initialPath }: AppProps) {
   }, [])
 
   useEffect(() => {
+    const pathname = route.pathname
+    const resolved = resolvePage(pathname)
+    if (resolved) {
+      setPage(resolved)
+      return
+    }
+
+    if (!pageMap[pathname]) {
+      setPage(undefined)
+      return
+    }
+
+    let cancelled = false
+    void fetchPageData(pathname).then((data) => {
+      if (cancelled || !data) return
+      pageCache.set(pathname, data)
+      setPage(data)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [route.pathname])
+
+  useEffect(() => {
     if (typeof window === 'undefined') return
 
     const id = route.hash ? decodeHash(route.hash) : ''
@@ -82,7 +113,7 @@ export default function App({ initialPath }: AppProps) {
       }
     }
     window.scrollTo(0, 0)
-  }, [route])
+  }, [route, page?.html])
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
@@ -174,12 +205,13 @@ export default function App({ initialPath }: AppProps) {
   }, [])
 
   useEffect(() => {
-    document.title = page
+    const titleSource = page ?? stub
+    document.title = titleSource
       ? route.pathname === '/'
         ? site.title
-        : `${page.title} · ${site.title}`
+        : `${titleSource.title} · ${site.title}`
       : `Page not found · ${site.title}`
-  }, [page, route.pathname])
+  }, [page, stub, route.pathname])
 
   const toggleScheme = () => {
     setScheme((current) => {
@@ -195,7 +227,7 @@ export default function App({ initialPath }: AppProps) {
     })
   }
 
-  const currentIndex = page ? flatPages.findIndex((entry) => entry.route === page.route) : -1
+  const currentIndex = stub ? flatPages.findIndex((entry) => entry.route === stub.route) : -1
   const previousPage = currentIndex > 0 ? flatPages[currentIndex - 1] : undefined
   const nextPage =
     currentIndex >= 0 && currentIndex < flatPages.length - 1
@@ -262,6 +294,8 @@ export default function App({ initialPath }: AppProps) {
           <main className="docs-main" id="main-content">
             {page ? (
               <Article page={page} previous={previousPage} next={nextPage} />
+            ) : stub ? (
+              <PageLoading title={stub.title} />
             ) : (
               <NotFound />
             )}
@@ -271,12 +305,16 @@ export default function App({ initialPath }: AppProps) {
         </div>
       </div>
 
-      <SearchPalette
-        open={searchOpen}
-        nav={nav}
-        onClose={() => setSearchOpen(false)}
-        navigate={navigate}
-      />
+      {searchOpen && (
+        <Suspense fallback={null}>
+          <SearchPalette
+            open={searchOpen}
+            nav={nav}
+            onClose={() => setSearchOpen(false)}
+            navigate={navigate}
+          />
+        </Suspense>
+      )}
     </Provider>
   )
 }
@@ -381,6 +419,17 @@ function Article({ page, previous, next }: ArticleProps) {
   )
 }
 
+function PageLoading({ title }: { title: string }) {
+  return (
+    <article className="doc">
+      <header className="doc-header">
+        <h1>{title}</h1>
+      </header>
+      <p className="doc-loading">Loading…</p>
+    </article>
+  )
+}
+
 function NotFound() {
   return (
     <div className="not-found">
@@ -392,6 +441,25 @@ function NotFound() {
       </a>
     </div>
   )
+}
+
+function resolvePage(pathname: string): DocsPage | undefined {
+  const stub = pageMap[pathname]
+  if (!stub) return undefined
+  if (stub.html) return stub
+
+  const cached = pageCache.get(pathname)
+  if (cached) return cached
+
+  if (typeof document !== 'undefined') {
+    const boot = readBootstrappedPage()
+    if (boot?.route === pathname) {
+      pageCache.set(pathname, boot)
+      return boot
+    }
+  }
+
+  return undefined
 }
 
 function initialRoute(initialPath?: string): RouteState {
