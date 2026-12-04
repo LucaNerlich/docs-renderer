@@ -136,7 +136,21 @@ docker/nginx.conf          SSI + redirects.d include
 src/                       React app, demos, styles
 ```
 
-## Writing pages
+## Content management
+
+Content is filesystem-based under `docs/`. There is no CMS: add or move Markdown files, optionally add a `config.yaml` in a folder, and rebuild (or let `npm run start` reload). The build scans the tree and produces pages, sidebar nav, search index, and redirect rules.
+
+| Piece | Role |
+| --- | --- |
+| `docs/**/*.md` | One page each |
+| `docs/**/config.yaml` | Folder label, sort, visibility, sidebar expand |
+| `docs/config.yaml` | Site title + description (root folder config) |
+| `redirects.ts` | Abandoned public URLs → canonical routes (nginx 301s) |
+| `public/` | Static assets (images, etc.), referenced with absolute paths |
+
+Sidebar structure follows the **folder tree**, not slug overrides. Slugs change the public URL only.
+
+### Pages and routes
 
 Each `docs/**/*.md` file is one page. Default route follows the path (always trailing slash):
 
@@ -149,7 +163,7 @@ Each `docs/**/*.md` file is one page. Default route follows the path (always tra
 
 First `#` heading is the title (removed from the body); otherwise the file name is used. Duplicate public routes **fail the build**.
 
-### Frontmatter
+### Page frontmatter
 
 ```yaml
 ---
@@ -168,31 +182,41 @@ hidden: false
 | `description` | Metadata and search description |
 | `order` | Sort among siblings |
 | `slug` | Public URL override (`/…/`). Sidebar still follows the filesystem folder |
-| `draft` | Excluded from the build |
-| `hidden` | Built and searchable, omitted from nav / prev-next |
+| `draft` | Excluded from the build (no HTML, nav, or search) |
+| `hidden` | Built and searchable; omitted from sidebar and prev/next |
 
-### Folder `config.yaml`
+### Folder config (`config.yaml`)
+
+Every folder under `docs/` (including the root) may include `config.yaml` or `config.yml`. That file configures the **folder node** in the sidebar and how draft/hidden inherit to descendants.
 
 ```yaml
 title: Arithmetic
 order: 10
 expanded: true
+draft: false
+hidden: false
 ```
-
-Same keys as pages (`title`, `order`, `draft`, `hidden`), plus:
 
 | Key | Meaning |
 | --- | --- |
-| `description` | Site description when used in `docs/config.yaml` |
-| `expanded` | Sidebar folder starts open (`true`). Default is collapsed |
+| `title` | Folder label in sidebar and breadcrumbs (defaults to a humanized folder name) |
+| `order` | Sort among sibling folders/pages (lower first) |
+| `expanded` | Sidebar starts open for this folder (`true`). Default is collapsed |
+| `draft` | Whole folder excluded from the build; descendants cannot opt back in |
+| `hidden` | Folder and descendants omitted from nav; pages still build and are searchable |
+| `description` | On **`docs/config.yaml` only**: site-wide description (also used as page fallback) |
 
-`draft` / `hidden` inherit; a draft folder cannot be re-enabled by a child. Unordered items sort after ordered ones, then by title. Folder index pages default to first in their folder.
+Root `docs/config.yaml` also supplies the site **title** (header / `<title>` suffix) when set.
 
-Sidebar folders are **collapsed by default** in shared SSI chrome and on first client paint. After hydrate, a stored `localStorage` collapse set (`docs-collapsed-folders`) wins when present; otherwise the defaults apply (collapsed, plus `expanded: true` folders, plus ancestors of the current route so the active page stays visible).
+**Inheritance:** a page is draft/hidden if its own frontmatter sets it **or** any ancestor folder does. Sorting: explicit `order` first; unordered items after, then by title. Folder `index.md` pages default to first in their folder (`order: -1` unless overridden).
+
+**Sidebar expand:** folders start collapsed in SSI chrome and on first paint. After hydrate, a stored `localStorage` set (`docs-collapsed-folders`) wins when present; otherwise defaults apply — collapsed, plus `expanded: true` folders, plus ancestors of the current route so the active page stays visible.
 
 Demo content: `docs/arithmetic/` sets `expanded: true`; `docs/internal/` is hidden; `docs/archive/` is draft.
 
-### Redirects (`redirects.ts`)
+### Redirects
+
+When you rename a page, change a `slug`, or retire a URL, keep the old path working with a redirect inventory at the repo root — same shape as lucanerlich.com:
 
 ```ts
 type Redirect = { from: string | string[]; to: string }
@@ -203,7 +227,15 @@ export const redirects: Redirect[] = [
 ]
 ```
 
-Build normalizes paths, **fails** on duplicates / shadowed routes / missing targets / cycles / self-redirects, and emits `dist/nginx-redirects.conf`. Docker installs that fragment for real HTTP 301s. HTML meta-refresh stubs are fallback-only for hosts without nginx. Keep `redirects.ts` as the single source of truth.
+How they work:
+
+1. **Author** lists abandoned `from` paths and a canonical `to` in `redirects.ts` (string or string[] for many→one).
+2. **Build** normalizes every path to trailing-slash form, then **fails** on duplicate `from`, `from` that shadows a built page, missing `to` (must reach a page, possibly via a redirect chain), cycles, self-redirects, or invalid paths.
+3. **Emit** `dist/nginx-redirects.conf` — one exact-match rule per entry: `location = /old/ { return 301 /new/; }`.
+4. **Serve (Docker / Coolify):** the image copies that fragment into `/etc/nginx/redirects.d/`; `docker/nginx.conf` includes it. Hard loads and bookmarks get a real **HTTP 301**.
+5. **Client SPA does not redirect** — in-app navigation only knows canonical `pageMap` routes. Redirects matter for full page loads / external links.
+
+HTML meta-refresh stubs under `dist/<from>/` are optional for hosts without nginx; they are not the Coolify success path. Keep `redirects.ts` as the single source of truth — do not hand-maintain a second nginx map.
 
 ## Markdown
 
