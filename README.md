@@ -188,9 +188,9 @@ Same keys as pages (`title`, `order`, `draft`, `hidden`), plus:
 
 `draft` / `hidden` inherit; a draft folder cannot be re-enabled by a child. Unordered items sort after ordered ones, then by title. Folder index pages default to first in their folder.
 
-Sidebar folders are **collapsed by default** in shared SSI chrome and on first client paint. After hydrate, a stored `localStorage` collapse set (`docs-collapsed-folders`) wins when present; otherwise the defaults apply (collapsed, plus `expanded: true` folders, plus ancestors of the current route so the active page stays visible).
+Sidebar folders are **collapsed by default at every nesting level** in shared SSI chrome and on first client paint. `expanded: true` opts in only that folder — nested children stay collapsed unless they also set `expanded: true`. After hydrate, a stored `localStorage` collapse set (`docs-collapsed-folders-v2`) wins when present; otherwise the defaults apply (collapsed, plus `expanded: true` folders, plus ancestors of the current route so the active page stays visible).
 
-Demo content: `docs/arithmetic/` sets `expanded: true`; `docs/internal/` is hidden; `docs/archive/` is draft.
+Demo content: `docs/arithmetic/` sets `expanded: true` (nested `docs/arithmetic/extra/` still starts collapsed); `docs/algebra/advanced/` is a nested folder without `expanded`; `docs/internal/` is hidden; `docs/archive/` is draft.
 
 ### Redirects (`redirects.ts`)
 
