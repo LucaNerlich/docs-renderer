@@ -11,7 +11,7 @@ A small static documentation site for markdown files. It uses Vite, React, React
 - Search uses a local index generated at build time and fuzzy matching in the browser (Fuse.js; no Algolia).
 - Mermaid diagrams are rendered to inline SVG at build time with [Pele](https://pele.run).
 - The UI is built with [React Spectrum 2](https://react-spectrum.adobe.com/).
-- Prerendered pages keep a thin HTML shell (article body + chrome; no Spectrum UI and no duplicated sidebar tree); the nav tree hydrates client-side. Page bodies stay out of the main client bundle and load on navigation.
+- Prerendered pages keep the article body inline and reference shared chrome via nginx SSI (`/assets/chrome/topbar.html`, `sidebar.html`) so header/nav are fully SSR’d once, not duplicated per page. Page bodies stay out of the main client bundle and load on navigation.
 - Optional build-time image optimization (sharp) compresses/resizes rasters copied from `public/` into `dist/`.
 
 ## Screenshots
@@ -41,7 +41,7 @@ npm run build
 npm run preview
 ```
 
-`npm run test` checks demo shortcodes, route normalization, redirect validation, nav collapse helpers, and image optimization. `npm run build` type-checks the app, builds the client, prerenders every page into `dist/`, emits `dist/nginx-redirects.conf`, optimizes public rasters in `dist/` (unless disabled), and removes the temporary SSR bundle.
+`npm run test` checks demo shortcodes, route normalization, redirect validation, nav helpers, SSI chrome helpers, and image optimization. `npm run build` type-checks the app, builds the client, prerenders every page into `dist/` with shared chrome fragments + SSI includes, emits `dist/nginx-redirects.conf`, optimizes public rasters in `dist/` (unless disabled), and removes the temporary SSR bundle. `npm run preview` expands those SSI includes so local preview matches Coolify/nginx.
 
 ## Docker
 
@@ -50,7 +50,7 @@ docker build -t docs-renderer .
 docker run --rm -p 8080:80 docs-renderer
 ```
 
-Open <http://localhost:8080>. The image uses a two-stage build: Node builds the static site, then nginx serves `dist/` with clean directory routes, long-lived asset caching, `404.html` for unknown paths, and exact-match `301` redirects from the build-emitted `nginx-redirects.conf` fragment.
+Open <http://localhost:8080>. The image uses a two-stage build: Node builds the static site, then nginx serves `dist/` with SSI for shared chrome, clean directory routes, long-lived asset caching, `404.html` for unknown paths, and exact-match `301` redirects from the build-emitted `nginx-redirects.conf` fragment.
 
 ## Project layout
 
@@ -62,11 +62,13 @@ plugins/routes.ts      Trailing-slash route normalization + slug helpers
 plugins/redirects.ts   Expand / validate redirects + nginx emitter
 plugins/demo-shortcode.ts  Markdown `{{demo:Name}}` → island placeholder
 plugins/optimize-images.ts  Optional sharp resize/re-encode for dist rasters
-scripts/prerender.mjs  Renders every route into static HTML
-docker/nginx.conf      Includes /etc/nginx/redirects.d/*.conf
+scripts/prerender.mjs  Renders every route into static HTML + shared chrome SSI
+scripts/chrome-ssi.mjs SSI include helpers
+docker/nginx.conf      SSI + /etc/nginx/redirects.d/*.conf
 src/                   React application
 src/App.tsx            App shell, client-side router, demo island hydration
-src/components/        Sidebar, search palette, table of contents
+src/components/        Topbar, Sidebar, search palette, table of contents
+plugins/ssi-preview.ts Expand SSI includes for `vite preview`
 src/demos/             Closed registry of interactive React demos
 src/lib/content.ts     Shared content types
 src/lib/page-html.ts   On-demand page HTML cache (keeps bodies out of the JS bundle)
@@ -236,13 +238,15 @@ Every page is written to its own directory (slug routes included):
 dist/index.html
 dist/algebra/quadratic-equations/index.html
 dist/examples/custom-slug/index.html
+dist/assets/chrome/topbar.html
+dist/assets/chrome/sidebar.html
 dist/search-index.json
 dist/nginx-redirects.conf
 dist/404.html
 dist/assets/...
 ```
 
-The generated page contains the full article markup, so it is readable before JavaScript loads. The sidebar aside is present for layout, but the nav tree mounts after hydration from the client `nav` data (already in the main JS bundle).
+Each page keeps full article markup (readable before JavaScript) and nginx SSI includes for the shared topbar and sidebar. Coolify’s static nginx enables `ssi on` for HTML; `vite preview` expands the same includes locally. After hydrate, the client personalizes active nav + folder collapse.
 
 If a static host serves a fallback page for unknown URLs, the client detects the route mismatch from the `data-route` attribute on `<html>` and renders the correct page without a hydration error. Configure your host to use `404.html` for genuine 404 responses.
 
@@ -256,24 +260,25 @@ The header includes a light/dark toggle. The initial theme follows the operating
 
 On the small demo docs build in this repo (8 pages + 404), measured on disk after `pnpm build` (vs #6 collapsed-sidebar shell on the same tree):
 
-| Slice | Before (#6) | After | Change |
+| Slice | Before (#6) | After (SSI chrome) | Change |
 | --- | ---: | ---: | ---: |
-| All HTML pages | 82.9 KB | 71.4 KB | −14% |
-| Smallest HTML page | 5.2 KB | 4.1 KB | −21% |
+| All page HTML | 82.9 KB | 51.3 KB | −38% |
+| Shared chrome (`assets/chrome/*`) | — | ~4.1 KB once | not per page |
 | `search-index.json` | 18.6 KB | 14.9 KB | −20% (600 char text cap) |
 | Main client JS | ~240 KB | ~240 KB | unchanged |
-| Search/Spectrum chunk (lazy) | ~210 KB | ~210 KB | still deferred |
-| Total `dist/` (file sum) | 592.6 KB | 577.6 KB | −2.5% |
+| Total `dist/` (file sum) | 592.6 KB | 562.0 KB | −5% |
 
-On large sites the HTML win scales with page count × former per-page sidebar markup (often ~10 KB collapsed / page after #6).
+On large sites the HTML win scales with page count × former per-page chrome (often ~10 KB+ / page after #6).
 
-Earlier #6 already cut Spectrum-in-HTML, deferred search, and dropped page bodies from the client `pageMap`. This pass removes the remaining per-page nav duplication.
+Earlier #6 cut Spectrum-in-HTML, deferred search, and dropped page bodies from the client `pageMap`. This pass stores topbar + full nav once and SSI-includes them.
 
 What changed:
 
-1. **Thin prerender shell** — article body + top bar + empty sidebar chrome; the nav tree hydrates client-side.
+1. **Shared SSI chrome** — full SSR topbar + sidebar emitted once under `assets/chrome/`; pages keep article/TOC inline and `<!--#include virtual="..." -->` for chrome (Coolify nginx).
 2. **Search index** — per-section text capped at 600 characters (enough for Fuse + snippets).
 3. **Images** — rasters under `public/` are resized/re-encoded into `dist/` with **sharp** after the Vite client build (same-format; WebP/AVIF alternate emit + `<picture>` rewrite is a follow-up). The demo tree ships only `favicon.svg`, so image savings show up on sites that put photos/screenshots in `public/`.
+
+No site footer lives in this engine yet (cutover sites may add one); search UI stays a lazy client island opened from the shared topbar trigger.
 
 ### Image optimization (sharp, not ffmpeg)
 
