@@ -116,6 +116,8 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
   let docsRoot = path.resolve(process.cwd(), 'docs')
   let logger: DocsLogger = { warn: (message) => console.warn(message) }
   let isSsr = false
+  /** Keep page.html in virtual:docs for SSR and Vite serve; strip for prod client builds. */
+  let includePageHtml = false
   let modelPromise: Promise<BuiltDocs> | null = null
 
   const getModel = () => {
@@ -131,6 +133,7 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
       docsRoot = path.resolve(config.root, options.docsDir ?? 'docs')
       logger = config.logger
       isSsr = Boolean(config.build.ssr)
+      includePageHtml = isSsr || config.command === 'serve'
     },
 
     resolveId(id) {
@@ -141,7 +144,7 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
     async load(id) {
       if (id !== RESOLVED_ID) return null
       const model = await getModel()
-      return serializeModel(model, isSsr)
+      return serializeModel(model, includePageHtml)
     },
 
     configureServer(server) {
@@ -211,8 +214,8 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
   }
 }
 
-function serializeModel(model: BuiltDocs, forSsr: boolean): string {
-  const pageMap = forSsr
+function serializeModel(model: BuiltDocs, includePageHtml: boolean): string {
+  const pageMap = includePageHtml
     ? model.pageMap
     : Object.fromEntries(
         Object.entries(model.pageMap).map(([route, page]) => {

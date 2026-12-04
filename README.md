@@ -4,7 +4,7 @@ Static documentation site for Markdown. Vite + React + React Spectrum, with a bu
 
 - Reads pages from `docs/` and prerenders every route to static HTML.
 - Trailing-slash routes; optional frontmatter `slug`; duplicate routes fail the build.
-- Shared topbar/sidebar via nginx SSI; article bodies stay out of the main client bundle.
+- Shared topbar/sidebar via nginx SSI; article bodies stay out of the prod client bundle (`vite` serve keeps `page.html` for HMR).
 - Local Fuse.js search index; Mermaid → SVG via [Pele](https://pele.run); optional sharp image optimize.
 - Demo islands via `{{demo:Name}}` shortcodes (no MDX). UI: [React Spectrum 2](https://react-spectrum.adobe.com/).
 

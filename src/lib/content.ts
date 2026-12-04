@@ -13,7 +13,7 @@ export interface DocsPage {
   route: string
   title: string
   description: string
-  /** Present in the SSR bundle; omitted from the client bundle and loaded on demand. */
+  /** Present in SSR and Vite serve; omitted from prod client builds and loaded on demand. */
   html?: string
   headings: TocHeading[]
   breadcrumb: Breadcrumb[]
