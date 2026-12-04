@@ -173,9 +173,24 @@ hidden: false
 
 ### Folder `config.yaml`
 
-Same keys as pages (`title`, `order`, `draft`, `hidden`), plus `description` on `docs/config.yaml` for the site description. `draft` / `hidden` inherit; a draft folder cannot be re-enabled by a child. Unordered items sort after ordered ones, then by title. Folder index pages default to first in their folder.
+```yaml
+title: Arithmetic
+order: 10
+expanded: true
+```
 
-Demo content: `docs/internal/` is hidden; `docs/archive/` is draft.
+Same keys as pages (`title`, `order`, `draft`, `hidden`), plus:
+
+| Key | Meaning |
+| --- | --- |
+| `description` | Site description when used in `docs/config.yaml` |
+| `expanded` | Sidebar folder starts open (`true`). Default is collapsed |
+
+`draft` / `hidden` inherit; a draft folder cannot be re-enabled by a child. Unordered items sort after ordered ones, then by title. Folder index pages default to first in their folder.
+
+Sidebar folders are **collapsed by default** in shared SSI chrome and on first client paint. After hydrate, a stored `localStorage` collapse set (`docs-collapsed-folders`) wins when present; otherwise the defaults apply (collapsed, plus `expanded: true` folders, plus ancestors of the current route so the active page stays visible).
+
+Demo content: `docs/arithmetic/` sets `expanded: true`; `docs/internal/` is hidden; `docs/archive/` is draft.
 
 ### Redirects (`redirects.ts`)
 
@@ -235,7 +250,7 @@ dist/404.html
 dist/assets/...
 ```
 
-Pages keep article markup inline and SSI-include shared chrome. After hydrate, the client updates active nav. Unknown URLs should serve `404.html`; if a host falls back to another page, the client uses `data-route` on `<html>` to recover without a hydration error.
+Pages keep article markup inline and SSI-include shared chrome. After hydrate, the client updates active nav and applies folder-collapse prefs. Unknown URLs should serve `404.html`; if a host falls back to another page, the client uses `data-route` on `<html>` to recover without a hydration error.
 
 ## Theme
 

@@ -32,6 +32,8 @@ export interface NavFolder {
   type: 'folder'
   id: string
   title: string
+  /** When true, folder starts expanded in the sidebar (default is collapsed). */
+  expanded?: boolean
   children: NavNode[]
 }
 

@@ -55,6 +55,8 @@ interface FolderConfig {
   order?: number
   draft?: boolean
   hidden?: boolean
+  /** Sidebar starts expanded for this folder (default: collapsed). */
+  expanded?: boolean
 }
 
 interface Frontmatter extends FolderConfig {
@@ -104,6 +106,7 @@ type InternalFolder = {
   segments: string[]
   title: string
   order: number
+  expanded: boolean
   children: InternalNavNode[]
 }
 
@@ -390,6 +393,7 @@ async function readFolderConfig(
       order: numberValue(data.order, 'order', source, logger),
       draft: booleanValue(data.draft, 'draft', source, logger),
       hidden: booleanValue(data.hidden, 'hidden', source, logger),
+      expanded: booleanValue(data.expanded, 'expanded', source, logger),
     }
   }
 
@@ -691,6 +695,7 @@ function buildNavigation(
     segments: [],
     title: site.title,
     order: 0,
+    expanded: false,
     children: [],
   }
   const folderNodes = new Map<string, InternalFolder>([['', root]])
@@ -703,11 +708,13 @@ function buildNavigation(
       const key = walked.join('/')
       let node = folderNodes.get(key)
       if (!node) {
+        const config = folders.get(key)
         node = {
           kind: 'folder',
           segments: [...walked],
-          title: folders.get(key)?.title ?? humanize(segment),
-          order: folders.get(key)?.order ?? 1000,
+          title: config?.title ?? humanize(segment),
+          order: config?.order ?? 1000,
+          expanded: config?.expanded === true,
           children: [],
         }
         folderNodes.set(key, node)
@@ -754,6 +761,7 @@ function buildNavigation(
         type: 'folder',
         id: `folder:${child.segments.join('/')}`,
         title: child.title,
+        ...(child.expanded ? { expanded: true } : {}),
         children: nested,
       }
       return [folder]
