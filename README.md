@@ -11,7 +11,7 @@ A small static documentation site for markdown files. It uses Vite, React, React
 - Search uses a local index generated at build time and fuzzy matching in the browser (Fuse.js; no Algolia).
 - Mermaid diagrams are rendered to inline SVG at build time with [Pele](https://pele.run).
 - The UI is built with [React Spectrum 2](https://react-spectrum.adobe.com/).
-- Prerendered pages keep a light HTML shell (no Spectrum chrome in static markup); page bodies stay out of the main client bundle and load on navigation.
+- Prerendered pages keep a thin HTML shell (article body + chrome; no Spectrum UI and no duplicated sidebar tree); the nav tree hydrates client-side. Page bodies stay out of the main client bundle and load on navigation.
 - Optional build-time image optimization (sharp) compresses/resizes rasters copied from `public/` into `dist/`.
 
 ## Screenshots
@@ -221,7 +221,7 @@ This is intentionally not MDX: authors pick from known names; there is no freefo
 
 ## Search
 
-The build emits `dist/search-index.json` with one entry per page section. Search runs entirely in the browser with Fuse.js.
+The build emits `dist/search-index.json` with one entry per page section. Each section’s body text is capped (currently 600 characters) so large sites do not ship multi‑megabyte indexes. Search runs entirely in the browser with Fuse.js.
 
 - `Ctrl+K` or `Cmd+K` opens the search palette.
 - `/` opens it when focus is not inside an input.
@@ -242,7 +242,7 @@ dist/404.html
 dist/assets/...
 ```
 
-The generated page contains the full article markup, so it is readable before JavaScript loads. The client hydrates the same React tree.
+The generated page contains the full article markup, so it is readable before JavaScript loads. The sidebar aside is present for layout, but the nav tree mounts after hydration from the client `nav` data (already in the main JS bundle).
 
 If a static host serves a fallback page for unknown URLs, the client detects the route mismatch from the `data-route` attribute on `<html>` and renders the correct page without a hydration error. Configure your host to use `404.html` for genuine 404 responses.
 
@@ -254,21 +254,26 @@ The header includes a light/dark toggle. The initial theme follows the operating
 
 ## Dist footprint
 
-On the small demo docs build in this repo (8 pages + 404), measured on disk after `pnpm build`:
+On the small demo docs build in this repo (8 pages + 404), measured on disk after `pnpm build` (vs #6 collapsed-sidebar shell on the same tree):
 
-| Slice | Before | After | Change |
+| Slice | Before (#6) | After | Change |
 | --- | ---: | ---: | ---: |
-| All HTML pages | 106.2 KB | 84.9 KB | −20% |
-| Smallest HTML page | 7.8 KB | 5.3 KB | −32% |
-| Main client JS (`assets/index-*.js`) | 492.7 KB | 246.0 KB | −50% |
-| Search/Spectrum chunk (lazy) | — | 209.6 KB | deferred until search opens |
-| Total `dist/` | 676.8 KB | 606.9 KB | −10% |
+| All HTML pages | 82.9 KB | 71.4 KB | −14% |
+| Smallest HTML page | 5.2 KB | 4.1 KB | −21% |
+| `search-index.json` | 18.6 KB | 14.9 KB | −20% (600 char text cap) |
+| Main client JS | ~240 KB | ~240 KB | unchanged |
+| Search/Spectrum chunk (lazy) | ~210 KB | ~210 KB | still deferred |
+| Total `dist/` (file sum) | 592.6 KB | 577.6 KB | −2.5% |
+
+On large sites the HTML win scales with page count × former per-page sidebar markup (often ~10 KB collapsed / page after #6).
+
+Earlier #6 already cut Spectrum-in-HTML, deferred search, and dropped page bodies from the client `pageMap`. This pass removes the remaining per-page nav duplication.
 
 What changed:
 
-1. **Shell markup** — prerender uses plain HTML chrome (no Spectrum `Provider` / `ActionButton` class soup or Typekit preload on every page). Sidebar folders start collapsed except ancestors of the current route, so large nav trees do not repeat fully expanded markup on each page.
-2. **Client JS** — `pageMap` in the client bundle no longer embeds every page’s HTML (SSR still has full bodies for prerender). In-app navigation fetches the target page and reads `.doc-content`. Spectrum + Fuse load only with the search palette.
-3. **Images** — rasters under `public/` are resized/re-encoded into `dist/` with **sharp** after the Vite client build. The demo tree ships only `favicon.svg`, so image savings show up on sites that put photos/screenshots in `public/` (for example lucanerlich.com).
+1. **Thin prerender shell** — article body + top bar + empty sidebar chrome; the nav tree hydrates client-side.
+2. **Search index** — per-section text capped at 600 characters (enough for Fuse + snippets).
+3. **Images** — rasters under `public/` are resized/re-encoded into `dist/` with **sharp** after the Vite client build (same-format; WebP/AVIF alternate emit + `<picture>` rewrite is a follow-up). The demo tree ships only `favicon.svg`, so image savings show up on sites that put photos/screenshots in `public/`.
 
 ### Image optimization (sharp, not ffmpeg)
 
