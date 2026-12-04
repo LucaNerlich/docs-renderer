@@ -177,10 +177,19 @@ export default function App({ initialPath }: AppProps) {
 
   useEffect(() => {
     if (!searchOpen) return
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+
+    const { body, documentElement } = document
+    const previousBodyOverflow = body.style.overflow
+    const previousHtmlOverflow = documentElement.style.overflow
+
+    // scrollbar-gutter: stable on html/body keeps layout width when the
+    // scrollbar is suppressed by overflow:hidden.
+    body.style.overflow = 'hidden'
+    documentElement.style.overflow = 'hidden'
+
     return () => {
-      document.body.style.overflow = previous
+      body.style.overflow = previousBodyOverflow
+      documentElement.style.overflow = previousHtmlOverflow
     }
   }, [searchOpen])
 
@@ -274,6 +283,7 @@ export default function App({ initialPath }: AppProps) {
           <SearchPalette
             open={searchOpen}
             nav={nav}
+            hasToc={Boolean(page?.headings.length)}
             onClose={() => setSearchOpen(false)}
             navigate={navigate}
           />
