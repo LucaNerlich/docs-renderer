@@ -12,19 +12,41 @@ interface SidebarProps {
   onClose: () => void
 }
 
+/**
+ * Collapse every folder except ancestors of the current route.
+ * Keeps prerendered HTML small (full nav was ~50KB+ duplicated per page).
+ */
+function collapsedExceptAncestors(nav: NavNode[], currentRoute: string): Set<string> {
+  const active = new Set(ancestorFolderIds(nav, currentRoute))
+  const collapsed = new Set<string>()
+
+  const walk = (nodes: NavNode[]) => {
+    for (const node of nodes) {
+      if (node.type !== 'folder') continue
+      if (!active.has(node.id)) collapsed.add(node.id)
+      walk(node.children)
+    }
+  }
+
+  walk(nav)
+  return collapsed
+}
+
 export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
+  const [collapsed, setCollapsed] = useState<Set<string>>(() =>
+    collapsedExceptAncestors(nav, currentRoute),
+  )
   const activeFolders = new Set(ancestorFolderIds(nav, currentRoute))
 
   useEffect(() => {
-    const stored = new Set<string>()
+    const next = collapsedExceptAncestors(nav, currentRoute)
     try {
       const raw = localStorage.getItem(STORAGE_KEY)
       if (raw) {
         const parsed: unknown = JSON.parse(raw)
         if (Array.isArray(parsed)) {
           for (const id of parsed) {
-            if (typeof id === 'string') stored.add(id)
+            if (typeof id === 'string') next.add(id)
           }
         }
       }
@@ -33,10 +55,11 @@ export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarPro
     }
 
     for (const id of ancestorFolderIds(nav, currentRoute)) {
-      stored.delete(id)
+      next.delete(id)
     }
-    // The initial render must match the server, which starts fully expanded.
-    setCollapsed(stored)
+    // Initial SSR/client render already expands only the active path; this
+    // effect layers the user's stored collapse preferences after hydration.
+    setCollapsed(next)
   }, [nav, currentRoute])
 
   const toggleFolder = (id: string) => {

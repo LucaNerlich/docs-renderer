@@ -1,4 +1,3 @@
-import { ActionButton } from '@react-spectrum/s2/ActionButton'
 import { Provider } from '@react-spectrum/s2/Provider'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -212,13 +211,14 @@ export default function App({ initialPath }: AppProps) {
         <header className="topbar">
           <div className="topbar-left">
             <div className="mobile-menu">
-              <ActionButton
-                isQuiet
+              <button
+                type="button"
+                className="icon-button"
                 aria-label="Open navigation"
-                onPress={() => setSidebarOpen(true)}
+                onClick={() => setSidebarOpen(true)}
               >
                 <MenuIcon />
-              </ActionButton>
+              </button>
             </div>
             <a className="brand" href="/">
               <span className="brand-mark">
@@ -240,13 +240,14 @@ export default function App({ initialPath }: AppProps) {
           </button>
 
           <div className="topbar-right">
-            <ActionButton
-              isQuiet
+            <button
+              type="button"
+              className="icon-button"
               aria-label={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              onPress={toggleScheme}
+              onClick={toggleScheme}
             >
               {scheme === 'dark' ? <SunIcon /> : <MoonIcon />}
-            </ActionButton>
+            </button>
           </div>
         </header>
 
