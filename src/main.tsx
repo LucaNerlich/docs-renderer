@@ -3,6 +3,8 @@ import { createRoot, hydrateRoot } from 'react-dom/client'
 import './index.css'
 import './styles/app.css'
 import './styles/markdown.css'
+// Generated from `theme:` in docs/config.yaml; keep last so overrides win.
+import 'virtual:docs-theme.css'
 import App from './App.tsx'
 
 const container = document.getElementById('root')

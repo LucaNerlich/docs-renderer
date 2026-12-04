@@ -1,2 +1,13 @@
 title: Math Notes
 description: A small documentation site about arithmetic and solving equations.
+
+# Optional theme color overrides. Keys are token names from src/index.css
+# (`accent`, `bg`, `text`, `border`, `code-bg`, `danger`, ...). Only the root
+# config.yaml is read. Values are emitted as CSS custom properties.
+# theme:
+#   light:
+#     accent: "#0b6bcb"
+#     accent-strong: "#095aa8"
+#   dark:
+#     accent: "#7ab8ff"
+#     accent-strong: "#a5cfff"

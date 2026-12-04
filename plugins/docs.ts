@@ -58,11 +58,14 @@ import {
   type FlatRedirect,
 } from './redirects.ts'
 import { normalizeRoute, routeFromFilePath } from './routes.ts'
+import { parseThemeConfig, renderThemeCss, type ThemeConfig } from './theme.ts'
 
 type DocsLogger = Pick<Logger, 'warn'>
 
 const VIRTUAL_ID = 'virtual:docs'
 const RESOLVED_ID = '\0virtual:docs'
+const THEME_VIRTUAL_ID = 'virtual:docs-theme.css'
+const THEME_RESOLVED_ID = '\0virtual:docs-theme.css'
 
 /** Cap per-section search body; Fuse only needs a short window for snippets. */
 export const SEARCH_TEXT_MAX = 600
@@ -80,6 +83,8 @@ interface FolderConfig {
   hidden?: boolean
   /** Sidebar starts expanded for this folder (default: collapsed). */
   expanded?: boolean
+  /** Root config only: CSS color token overrides. */
+  theme?: ThemeConfig
 }
 
 interface Frontmatter extends FolderConfig {
@@ -123,6 +128,7 @@ interface BuiltDocs {
   pageMap: Record<string, DocsPage>
   search: SearchItem[]
   redirects: FlatRedirect[]
+  theme?: ThemeConfig
   /** Referenced docs images: output file name (`assets/docs/…`) → absolute source path. */
   assets: ReadonlyMap<string, string>
   /** Lightbox variants to encode: output file name → source and target size. */
@@ -174,10 +180,15 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
 
     resolveId(id) {
       if (id === VIRTUAL_ID) return RESOLVED_ID
+      if (id === THEME_VIRTUAL_ID) return THEME_RESOLVED_ID
       return null
     },
 
     async load(id) {
+      if (id === THEME_RESOLVED_ID) {
+        const model = await getModel()
+        return renderThemeCss(model.theme)
+      }
       if (id !== RESOLVED_ID) return null
       const model = await getModel()
       return serializeModel(model, includePageHtml)
@@ -192,8 +203,10 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
         modelPromise = null
         clearTimeout(reloadTimer)
         reloadTimer = setTimeout(() => {
-          const mod = server.moduleGraph.getModuleById(RESOLVED_ID)
-          if (mod) server.moduleGraph.invalidateModule(mod)
+          for (const id of [RESOLVED_ID, THEME_RESOLVED_ID]) {
+            const mod = server.moduleGraph.getModuleById(id)
+            if (mod) server.moduleGraph.invalidateModule(mod)
+          }
           server.ws.send({ type: 'full-reload' })
         }, 50)
       }
@@ -318,6 +331,7 @@ async function buildDocs(
     title: rootConfig.title ?? options.siteTitle ?? 'Documentation',
     description: rootConfig.description ?? '',
   }
+  const theme = rootConfig.theme
 
   const rawPages: RawPage[] = []
   for (const absPath of files.sort()) {
@@ -428,6 +442,7 @@ async function buildDocs(
     pageMap,
     search,
     redirects,
+    theme,
     assets: assets.files,
     lightboxVariants: assets.variants,
   }
@@ -511,6 +526,11 @@ async function readFolderConfig(
     }
 
     const source = toPosix(path.join(relDir, name))
+    if (relDir !== '' && data.theme !== undefined) {
+      logger.warn(
+        `[docs] ${source}: "theme" is only read from the root docs/config.yaml; ignoring`,
+      )
+    }
     return {
       title: stringValue(data.title, 'title', source, logger),
       description: stringValue(data.description, 'description', source, logger),
@@ -518,6 +538,7 @@ async function readFolderConfig(
       draft: booleanValue(data.draft, 'draft', source, logger),
       hidden: booleanValue(data.hidden, 'hidden', source, logger),
       expanded: booleanValue(data.expanded, 'expanded', source, logger),
+      theme: relDir === '' ? parseThemeConfig(data.theme, source) : undefined,
     }
   }
 
