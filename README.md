@@ -197,6 +197,7 @@ Every folder under `docs/` (including the root) may include `config.yaml` or `co
 title: Arithmetic
 order: 10
 expanded: true
+color: "#b45309"
 draft: false
 hidden: false
 ```
@@ -206,6 +207,7 @@ hidden: false
 | `title` | Folder label in sidebar and breadcrumbs (defaults to a humanized folder name) |
 | `order` | Sort among sibling folders/pages (lower first) |
 | `expanded` | Sidebar starts open for this folder (`true`). Default is collapsed |
+| `color` | Optional sidebar title color (any CSS color). Hover and active states still use the theme |
 | `draft` | Whole folder skipped before reading pages or parsing frontmatter; descendants cannot opt back in |
 | `hidden` | Folder and descendants omitted from nav; pages still build and are searchable |
 | `description` | On **`docs/config.yaml` only**: site-wide description (also used as page fallback) |
@@ -364,6 +366,15 @@ theme:
 ```
 
 Keys are token names without the `--` prefix (`accent`, `bg`, `text`, `border`, `code-bg`, `danger`, ...); values are any valid CSS color. The build emits a small CSS module imported after the base styles. Only the root config is read; `theme` in a nested folder config is ignored with a warning. Unknown tokens, non-string values, and values containing `;`, `{`, `}`, `<`, `>`, quotes, backslashes, comments or newlines fail the build.
+
+Folder titles can opt into their own color in the folder config:
+
+```yaml
+title: Algebra
+color: "#b45309"
+```
+
+Only the sidebar label changes; hover and active states keep the theme colors.
 
 ## Notes
 

@@ -58,7 +58,12 @@ import {
   type FlatRedirect,
 } from './redirects.ts'
 import { normalizeRoute, routeFromFilePath } from './routes.ts'
-import { parseThemeConfig, renderThemeCss, type ThemeConfig } from './theme.ts'
+import {
+  parseCssValue,
+  parseThemeConfig,
+  renderThemeCss,
+  type ThemeConfig,
+} from './theme.ts'
 
 type DocsLogger = Pick<Logger, 'warn'>
 
@@ -83,6 +88,8 @@ interface FolderConfig {
   hidden?: boolean
   /** Sidebar starts expanded for this folder (default: collapsed). */
   expanded?: boolean
+  /** Sidebar folder title color (CSS color). */
+  color?: string
   /** Root config only: CSS color token overrides. */
   theme?: ThemeConfig
 }
@@ -141,6 +148,7 @@ type InternalFolder = {
   title: string
   order: number
   expanded: boolean
+  color?: string
   children: InternalNavNode[]
 }
 
@@ -531,6 +539,11 @@ async function readFolderConfig(
         `[docs] ${source}: "theme" is only read from the root docs/config.yaml; ignoring`,
       )
     }
+    if (relDir === '' && data.color !== undefined) {
+      logger.warn(
+        `[docs] ${source}: "color" applies to sidebar folder titles; the root folder is not shown in the sidebar; ignoring`,
+      )
+    }
     return {
       title: stringValue(data.title, 'title', source, logger),
       description: stringValue(data.description, 'description', source, logger),
@@ -538,6 +551,10 @@ async function readFolderConfig(
       draft: booleanValue(data.draft, 'draft', source, logger),
       hidden: booleanValue(data.hidden, 'hidden', source, logger),
       expanded: booleanValue(data.expanded, 'expanded', source, logger),
+      color:
+        relDir === '' || data.color === undefined || data.color === null
+          ? undefined
+          : parseCssValue(data.color, 'color', source),
       theme: relDir === '' ? parseThemeConfig(data.theme, source) : undefined,
     }
   }
@@ -868,6 +885,7 @@ function buildNavigation(
           title: config?.title ?? humanize(segment),
           order: config?.order ?? 1000,
           expanded: config?.expanded === true,
+          color: config?.color,
           children: [],
         }
         folderNodes.set(key, node)
@@ -915,6 +933,7 @@ function buildNavigation(
         id: `folder:${child.segments.join('/')}`,
         title: child.title,
         ...(child.expanded ? { expanded: true } : {}),
+        ...(child.color ? { color: child.color } : {}),
         children: nested,
       }
       return [folder]
