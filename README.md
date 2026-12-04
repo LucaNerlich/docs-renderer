@@ -6,6 +6,7 @@ Static documentation site for Markdown. Vite + React + React Spectrum, with a bu
 - Trailing-slash routes; optional frontmatter `slug`; duplicate routes fail the build.
 - Shared topbar/sidebar via nginx SSI; article bodies stay out of the prod client bundle (`vite` serve keeps `page.html` for HMR).
 - Local Fuse.js search index; Mermaid → SVG via [Pele](https://pele.run); optional sharp image optimize.
+- Lazy-loaded image lightbox ([yet-another-react-lightbox](https://yet-another-react-lightbox.com/)): every content image on a page forms one zoomable gallery.
 - Demo islands via `{{demo:Name}}` shortcodes (no MDX). UI: [React Spectrum 2](https://react-spectrum.adobe.com/).
 
 ## Architecture
@@ -108,7 +109,7 @@ flowchart TD
   PR --- RM
 ```
 
-Skip image optimize with `DOCS_OPTIMIZE_IMAGES=0`. Override with `DOCS_IMAGE_MAX_WIDTH` (default 1920) and `DOCS_IMAGE_QUALITY` (default 80).
+Skip image optimize with `DOCS_OPTIMIZE_IMAGES=0`. Override with `DOCS_IMAGE_MAX_WIDTH` (default 1920), `DOCS_IMAGE_QUALITY` (default 80) and `DOCS_LIGHTBOX_MAX_WIDTH` (default 8192, see [Image lightbox](#image-lightbox)).
 
 ## Docker
 
@@ -130,7 +131,7 @@ plugins/redirects.ts       Validate + emit nginx redirects
 plugins/demo-shortcode.ts  {{demo:Name}} → island placeholder
 plugins/obsidian.ts        Obsidian embeds, wiki links, callouts
 plugins/doc-images.ts      docs/ image lookup + content-hashed URLs
-plugins/optimize-images.ts sharp resize/re-encode in dist/
+plugins/optimize-images.ts sharp resize/re-encode in dist/ + lightbox variants
 plugins/ssi-preview.ts     Expand SSI for vite preview
 scripts/prerender.mjs      Static HTML + shared chrome SSI
 scripts/chrome-ssi.mjs     SSI include helpers
@@ -264,6 +265,14 @@ Only images referenced by published pages are served (`npm run start`) and copie
 
 Absolute paths (`/logo.png`) still point at `public/` and are left unchanged.
 
+### Image lightbox
+
+Every image in the rendered page body opens in a lightbox. All of a page's images form one gallery in document order (arrow keys or buttons to navigate), with the alt text as caption and zoom (buttons, `+`/`-`, mouse wheel, pinch, double-click). Images inside links, demo islands, or an element with `data-no-lightbox` are skipped; site chrome and Mermaid SVGs are not images in the page body.
+
+- **Lazy:** `src/components/ContentLightbox.tsx` only adds `role="button"`, `tabindex="0"` and delegated listeners. The library, its plugins and CSS live in the `ImageLightbox` chunk, which loads on the first hover, focus or click on an image. If the chunk fails to load, an error boundary keeps the page mounted, a short alert asks the reader to try again, and the next click retries the import.
+- **Keyboard:** Tab to an image, Enter or Space opens it, Escape closes it and focus returns to the image.
+- **Full resolution in production:** the build caps inline rasters at `DOCS_IMAGE_MAX_WIDTH` (1920 px), which makes very wide screenshots (for example journey canvases) unreadable even when zoomed. For docs images wider than that cap, the build also emits `<name>-<hash>.lightbox.webp` (the hash covers the source plus target size and encoding settings, so changed settings get a new immutable URL), capped at `DOCS_LIGHTBOX_MAX_WIDTH` (8192 px; WebP's hard limit is 16383). If a variant is over 4 MB, it is re-encoded at lower quality. The page HTML gets `data-lightbox-src|width|height`. The lightbox starts with the already loaded inline image and fetches the variant only when the screen density or zoom needs more pixels. `npm run start` serves originals, so it never emits variants, and neither does `DOCS_OPTIMIZE_IMAGES=0`, which keeps inline images at full size.
+
 ### Obsidian links and callouts
 
 Wiki links resolve to page routes:
@@ -331,7 +340,7 @@ dist/assets/chrome/{topbar,sidebar}.html
 dist/search-index.json
 dist/nginx-redirects.conf
 dist/404.html
-dist/assets/docs/...   images referenced from docs/
+dist/assets/docs/...   images referenced from docs/ (+ .lightbox.webp variants)
 dist/assets/...
 ```
 
@@ -339,7 +348,7 @@ Pages keep article markup inline and SSI-include shared chrome. After hydrate, t
 
 ## Theme
 
-Tokens in `src/index.css` (`:root` / `html[data-theme="dark"]`). Layout/search: `src/styles/app.css`. Markdown/Mermaid: `src/styles/markdown.css`. Light/dark toggle follows OS preference and stores the choice in `localStorage`.
+Tokens in `src/index.css` (`:root` / `html[data-theme="dark"]`). Layout/search: `src/styles/app.css`. Markdown/Mermaid: `src/styles/markdown.css`. Lightbox (lazy): `src/styles/lightbox.css`. Light/dark toggle follows OS preference and stores the choice in `localStorage`.
 
 ## Notes
 

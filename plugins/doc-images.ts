@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import sharp from 'sharp'
 import { visit } from 'unist-util-visit'
 import type { Element, Root as HastRoot } from 'hast'
+import {
+  LIGHTBOX_VARIANT_SUFFIX,
+  RASTER_EXTENSIONS,
+  lightboxVariantKey,
+  lightboxVariantSize,
+  type ImageOptimizeSettings,
+} from './optimize-images.ts'
 
 const IMAGE_TYPES: ReadonlyMap<string, string> = new Map([
   ['.apng', 'image/apng'],
@@ -116,16 +124,51 @@ export function resolveDocsImage(
   return { ok: false, reason: 'not found' }
 }
 
+export interface LightboxVariant {
+  /** Public URL of the WebP lightbox variant. */
+  url: string
+  width: number
+  height: number
+}
+
+export interface LightboxVariantSource {
+  /** Absolute source path. */
+  file: string
+  width: number
+  height: number
+  quality: number
+}
+
+export type LightboxVariantSettings = Pick<
+  ImageOptimizeSettings,
+  'maxWidth' | 'lightboxMaxWidth' | 'quality'
+>
+
 export interface DocsAssets {
   /** Public URL for a docs-relative image; registers it for serving/emitting. */
   url(rel: string): Promise<string>
+  /** Lightbox variant for a public URL returned by `url()`, if the image needs one. */
+  lightbox(url: string): LightboxVariant | undefined
   /** Emitted file name (e.g. `assets/docs/name-hash.png`) → absolute source path. */
   files: Map<string, string>
+  /** Emitted lightbox variant file name → source and target size. */
+  variants: Map<string, LightboxVariantSource>
 }
 
-/** Content-hashed URLs, so dist output is deterministic and safe to cache as immutable. */
-export function createDocsAssets(docsRoot: string, base: string): DocsAssets {
+/**
+ * Content-hashed URLs, so dist output is deterministic and safe to cache as immutable.
+ *
+ * With `lightbox` settings (production builds), raster images wider than the
+ * inline cap also get a larger WebP variant that only the lightbox loads.
+ */
+export function createDocsAssets(
+  docsRoot: string,
+  base: string,
+  lightbox?: LightboxVariantSettings | null,
+): DocsAssets {
   const files = new Map<string, string>()
+  const variants = new Map<string, LightboxVariantSource>()
+  const lightboxByUrl = new Map<string, LightboxVariant>()
   const urls = new Map<string, Promise<string>>()
 
   const register = async (rel: string) => {
@@ -142,11 +185,27 @@ export function createDocsAssets(docsRoot: string, base: string): DocsAssets {
         .toLowerCase() || 'image'
     const fileName = `${DOCS_ASSET_DIR}/${stem}-${hash}${extension.toLowerCase()}`
     files.set(fileName, absPath)
-    return `${base}${fileName}`
+    const url = `${base}${fileName}`
+
+    if (lightbox && RASTER_EXTENSIONS.has(extension.toLowerCase())) {
+      const size = await measureLightboxVariant(content, lightbox)
+      if (size) {
+        const variantHash = createHash('sha256')
+          .update(content)
+          .update(lightboxVariantKey(size, lightbox.quality))
+          .digest('hex')
+          .slice(0, 10)
+        const variantName = `${DOCS_ASSET_DIR}/${stem}-${variantHash}${LIGHTBOX_VARIANT_SUFFIX}`
+        variants.set(variantName, { file: absPath, ...size, quality: lightbox.quality })
+        lightboxByUrl.set(url, { url: `${base}${variantName}`, ...size })
+      }
+    }
+    return url
   }
 
   return {
     files,
+    variants,
     url(rel) {
       let url = urls.get(rel)
       if (!url) {
@@ -155,6 +214,22 @@ export function createDocsAssets(docsRoot: string, base: string): DocsAssets {
       }
       return url
     },
+    lightbox(url) {
+      return lightboxByUrl.get(url)
+    },
+  }
+}
+
+async function measureLightboxVariant(
+  content: Buffer,
+  settings: LightboxVariantSettings,
+): Promise<{ width: number; height: number } | null> {
+  try {
+    const metadata = await sharp(content, { failOn: 'none' }).metadata()
+    const { width, height } = metadata.autoOrient ?? metadata
+    return width && height ? lightboxVariantSize({ width, height }, settings) : null
+  } catch {
+    return null
   }
 }
 
@@ -168,6 +243,8 @@ export interface DocImagesContext {
 /**
  * Rewrites relative `<img src>` (Markdown images and raw HTML) to published docs
  * image URLs. Absolute paths (`public/`), external URLs, and data URIs are untouched.
+ * Images with a lightbox variant (including Obsidian embeds) get
+ * `data-lightbox-src|width|height`, which the client lightbox prefers over `src`.
  */
 export function rehypeDocImages(context: DocImagesContext) {
   return async (tree: HastRoot) => {
@@ -195,6 +272,16 @@ export function rehypeDocImages(context: DocImagesContext) {
     })
 
     await Promise.all(pending)
+
+    visit(tree, 'element', (node: Element) => {
+      if (node.tagName !== 'img') return
+      const src = node.properties?.src
+      const variant = typeof src === 'string' ? context.assets.lightbox(src) : undefined
+      if (!variant) return
+      node.properties.dataLightboxSrc = variant.url
+      node.properties.dataLightboxWidth = variant.width
+      node.properties.dataLightboxHeight = variant.height
+    })
   }
 }
 

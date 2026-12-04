@@ -254,6 +254,15 @@ html[data-theme="dark"] .doc-content .callout[data-callout="example"] {
   border-radius: var(--radius);
 }
 
+/* Added by ContentLightbox once the page is interactive. */
+.doc-content img.lightbox-image {
+  cursor: zoom-in;
+}
+
+.doc-content img.lightbox-image:focus-visible {
+  outline-offset: 3px;
+}
+
 .doc-content details {
   margin: 1.2em 0;
   padding: 12px 16px;

@@ -37,6 +37,7 @@ import {
   imageContentType,
   isImageFile,
   rehypeDocImages,
+  type LightboxVariantSource,
 } from './doc-images.ts'
 import {
   createPageIndex,
@@ -45,6 +46,12 @@ import {
   type HeadingAnchor,
   type ObsidianContext,
 } from './obsidian.ts'
+import {
+  OPTIMIZE_IMAGES_PLUGIN_NAME,
+  renderLightboxVariant,
+  type ImageOptimizeSettings,
+  type OptimizeImagesApi,
+} from './optimize-images.ts'
 import {
   renderNginxRedirects,
   validateRedirects,
@@ -118,6 +125,8 @@ interface BuiltDocs {
   redirects: FlatRedirect[]
   /** Referenced docs images: output file name (`assets/docs/…`) → absolute source path. */
   assets: ReadonlyMap<string, string>
+  /** Lightbox variants to encode: output file name → source and target size. */
+  lightboxVariants: ReadonlyMap<string, LightboxVariantSource>
 }
 
 type InternalFolder = {
@@ -138,10 +147,12 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
   /** Keep page.html in virtual:docs for SSR and Vite serve; strip for prod client builds. */
   let includePageHtml = false
   let base = '/'
+  /** Only set in builds with the image optimizer, which caps inline images. */
+  let imageSettings: ImageOptimizeSettings | null = null
   let modelPromise: Promise<BuiltDocs> | null = null
 
   const getModel = () => {
-    modelPromise ??= buildDocs(docsRoot, options, logger, base)
+    modelPromise ??= buildDocs(docsRoot, options, logger, base, imageSettings)
     return modelPromise
   }
 
@@ -155,6 +166,10 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
       isSsr = Boolean(config.build.ssr)
       includePageHtml = isSsr || config.command === 'serve'
       base = config.base
+      const optimizer = config.plugins.find(
+        (plugin) => plugin.name === OPTIMIZE_IMAGES_PLUGIN_NAME,
+      ) as Plugin<OptimizeImagesApi> | undefined
+      imageSettings = config.command === 'build' ? (optimizer?.api?.settings() ?? null) : null
     },
 
     resolveId(id) {
@@ -248,6 +263,10 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
         for (const [fileName, file] of model.assets) {
           this.emitFile({ type: 'asset', fileName, source: await fs.readFile(file) })
         }
+        for (const [fileName, { file, width, height, quality }] of model.lightboxVariants) {
+          const source = await renderLightboxVariant(file, { width, height }, quality, logger)
+          this.emitFile({ type: 'asset', fileName, source })
+        }
       }
       return getModel().then(emit)
     },
@@ -286,6 +305,7 @@ async function buildDocs(
   options: DocsPluginOptions,
   logger: DocsLogger,
   base: string,
+  imageSettings: ImageOptimizeSettings | null,
 ): Promise<BuiltDocs> {
   const stat = await fs.stat(docsRoot).catch(() => null)
   if (!stat?.isDirectory()) {
@@ -328,7 +348,7 @@ async function buildDocs(
   }
 
   const imageIndex = createImageIndex(images, draftFolders)
-  const assets = createDocsAssets(docsRoot, base)
+  const assets = createDocsAssets(docsRoot, base, imageSettings)
   const pageIndex = createPageIndex(
     rawPages.map((page) => ({
       rel: page.rel,
@@ -402,7 +422,15 @@ async function buildDocs(
     canonicalRoutes,
   })
 
-  return { site, nav, pageMap, search, redirects, assets: assets.files }
+  return {
+    site,
+    nav,
+    pageMap,
+    search,
+    redirects,
+    assets: assets.files,
+    lightboxVariants: assets.variants,
+  }
 }
 
 interface ScanResult {
