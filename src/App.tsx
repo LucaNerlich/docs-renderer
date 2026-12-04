@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { nav, pageMap, site } from 'virtual:docs'
+import ContentLightbox from './components/ContentLightbox'
 import Sidebar from './components/Sidebar'
 import Toc from './components/Toc'
 import Topbar from './components/Topbar'
@@ -382,6 +383,7 @@ function Article({ page, previous, next }: ArticleProps) {
         className="doc-content"
         dangerouslySetInnerHTML={{ __html: html }}
       />
+      <ContentLightbox containerRef={contentRef} html={html} />
 
       {(previous || next) && (
         <nav className="pager" aria-label="Previous and next pages">
