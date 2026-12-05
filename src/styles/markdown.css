@@ -191,6 +191,7 @@ html[data-theme="dark"] .doc-content .callout[data-callout="example"] {
   color: var(--text-strong);
   font-family: var(--font-mono);
   font-size: 0.875em;
+  overflow-wrap: anywhere;
   white-space: break-spaces;
 }
 
@@ -224,8 +225,10 @@ html[data-theme="dark"] .doc-content .callout[data-callout="example"] {
 
 .doc-content table {
   width: 100%;
+  max-width: 100%;
   margin: 1.5em 0;
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: 14px;
 }
 
@@ -235,6 +238,7 @@ html[data-theme="dark"] .doc-content .callout[data-callout="example"] {
   border: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
+  overflow-wrap: break-word;
 }
 
 .doc-content th {
