@@ -59,11 +59,20 @@ import {
 } from './redirects.ts'
 import { normalizeRoute, routeFromFilePath } from './routes.ts'
 import {
+  buildSearchItems,
+  collectSearchChunks,
+  compactSearchItem,
+  SEARCH_CHUNK_HEADING_DEPTH,
+  type SearchChunk,
+} from './search-chunk.ts'
+import {
   parseCssValue,
   parseThemeConfig,
   renderThemeCss,
   type ThemeConfig,
 } from './theme.ts'
+
+export { SEARCH_TEXT_MAX } from './search-chunk.ts'
 
 type DocsLogger = Pick<Logger, 'warn'>
 
@@ -71,9 +80,6 @@ const VIRTUAL_ID = 'virtual:docs'
 const RESOLVED_ID = '\0virtual:docs'
 const THEME_VIRTUAL_ID = 'virtual:docs-theme.css'
 const THEME_RESOLVED_ID = '\0virtual:docs-theme.css'
-
-/** Cap per-section search body; Fuse only needs a short window for snippets. */
-export const SEARCH_TEXT_MAX = 600
 
 interface DocsPluginOptions {
   docsDir?: string
@@ -96,6 +102,8 @@ interface FolderConfig {
 
 interface Frontmatter extends FolderConfig {
   slug?: string
+  /** When false, page is omitted from search-index.json (nav still follows `hidden`). */
+  search?: boolean
 }
 
 interface RawPage {
@@ -110,14 +118,10 @@ interface RawPage {
   order: number
   draft: boolean
   hidden: boolean
+  /** Defaults to true; false omits the page from the Fuse search index. */
+  searchable: boolean
   body: string
   anchors: HeadingAnchor[]
-}
-
-interface SearchChunk {
-  section: string
-  slug?: string
-  text: string
 }
 
 interface RenderedPage {
@@ -296,10 +300,7 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
   function searchIndex(model: BuiltDocs): SearchIndex {
     return {
       version: 1,
-      items: model.search.map((item) => ({
-        ...item,
-        text: item.text.slice(0, SEARCH_TEXT_MAX),
-      })),
+      items: model.search.map(compactSearchItem),
     }
   }
 }
@@ -425,19 +426,15 @@ async function buildDocs(
     }
   }
 
-  const search: SearchItem[] = []
-  for (const page of rendered) {
-    page.chunks.forEach((chunk, index) => {
-      search.push({
-        id: `${page.raw.route}#${chunk.slug ?? 'overview'}-${index}`,
-        route: chunk.slug ? `${page.raw.route}#${chunk.slug}` : page.raw.route,
-        title: page.raw.title,
-        section: chunk.section,
-        text: chunk.text,
-        breadcrumb: page.breadcrumb.map((item) => item.title).join(' / '),
-      })
-    })
-  }
+  const search = buildSearchItems(
+    rendered.map((page) => ({
+      searchable: page.raw.searchable,
+      route: page.raw.route,
+      title: page.raw.title,
+      breadcrumbTitles: page.breadcrumb.map((item) => item.title),
+      chunks: page.chunks,
+    })),
+  )
 
   const canonicalRoutes = new Set(Object.keys(pageMap))
   const redirects = validateRedirects(siteRedirects, {
@@ -586,6 +583,7 @@ async function readPage(
     order: numberValue(data.order, 'order', rel, logger),
     draft: booleanValue(data.draft, 'draft', rel, logger),
     hidden: booleanValue(data.hidden, 'hidden', rel, logger),
+    search: booleanValue(data.search, 'search', rel, logger),
     slug: stringValue(data.slug, 'slug', rel, logger),
   }
 
@@ -608,6 +606,8 @@ async function readPage(
   const chain = folderChain(rel).map((folder) => folders.get(folder) ?? {})
   const draft = frontmatter.draft === true || chain.some((folder) => folder.draft === true)
   const hidden = frontmatter.hidden === true || chain.some((folder) => folder.hidden === true)
+  // `hidden` only drops the page from nav; search stays on unless `search: false`.
+  const searchable = frontmatter.search !== false
 
   const folderTitle = isIndex
     ? folderSegments.length > 0
@@ -628,6 +628,7 @@ async function readPage(
     order: frontmatter.order ?? (isIndex ? -1 : 1000),
     draft,
     hidden,
+    searchable,
     body: parsed.content,
     anchors,
   }
@@ -733,40 +734,14 @@ function remarkExtract(state: ExtractState) {
       }
     })
 
-    interface Section {
-      section: string
-      slug?: string
-      parts: string[]
-    }
-
-    let current: Section = { section: '', parts: [] }
-    const flush = () => {
-      const text = cleanText(current.parts.join(' ')).slice(0, SEARCH_TEXT_MAX)
-      if (text || current.section) {
-        state.chunks.push({ section: current.section, slug: current.slug, text })
-      }
-    }
-
-    for (const child of tree.children) {
-      if (child.type === 'heading' && child.depth <= 2) {
-        flush()
-        current = {
-          section: cleanText(mdastToString(child)),
-          slug: state.headingIds.get(child),
-          parts: [],
-        }
-      } else {
-        const text = cleanText(blockText(child))
-        if (text) current.parts.push(text)
-      }
-    }
-    flush()
-
-    if (state.chunks.length === 0) {
-      state.chunks.push({ section: '', text: state.description })
-    } else if (!state.chunks[0].text) {
-      state.chunks[0].text = state.description
-    }
+    state.chunks.push(
+      ...collectSearchChunks(tree, {
+        description: state.description,
+        headingIds: state.headingIds,
+        maxDepth: SEARCH_CHUNK_HEADING_DEPTH,
+        textOf: blockText,
+      }),
+    )
   }
 }
 
