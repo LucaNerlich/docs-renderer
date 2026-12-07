@@ -177,6 +177,7 @@ order: 2
 slug: /algebra/quadratic-equations/
 draft: false
 hidden: false
+search: true
 ---
 ```
 
@@ -188,6 +189,7 @@ hidden: false
 | `slug` | Public URL override (`/…/`). Sidebar still follows the filesystem folder |
 | `draft` | Excluded from the build (no HTML, nav, or search) |
 | `hidden` | Built and searchable; omitted from sidebar and prev/next |
+| `search` | Set `false` to omit from `search-index.json` (nav still follows `hidden`) |
 
 ### Folder config (`config.yaml`)
 
@@ -330,11 +332,12 @@ Unknown names or inline shortcodes **fail the build**. Register in `src/demos/na
 
 ## Search
 
-`dist/search-index.json` — one entry per section, body text capped at 600 characters. Fuse.js in the browser.
+`dist/search-index.json` — one entry per h2/h3 section (`plugins/search-chunk.ts`), body text hard-capped at 600 characters (`SEARCH_TEXT_MAX`). Empty `section` / `breadcrumb` fields are omitted. Fuse.js in the browser; the palette lazy-loads the index (prefetch on search-trigger hover/focus) and highlights snippets from Fuse `includeMatches`.
 
-- `Ctrl/Cmd+K`, or `/` when not in an input
+- Platform-aware `Ctrl K` / `⌘ K`, or `/` when not in an input
 - Arrows + Enter to open
-- Hidden pages searchable; drafts are not
+- `hidden` pages stay searchable (nav-only); drafts are not
+- `search: false` omits a page from the Fuse index while still building it
 
 ## Static output
 
