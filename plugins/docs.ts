@@ -923,6 +923,7 @@ export function buildNavigation(
             id: `page:${indexPage.page.route}`,
             title: folders.get(child.segments.join('/'))?.title ?? indexPage.page.title,
             route: indexPage.page.route,
+            ...(child.color ? { color: child.color } : {}),
           },
         ]
       }

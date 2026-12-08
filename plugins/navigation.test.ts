@@ -55,8 +55,8 @@ describe('buildNavigation', () => {
       },
       // No config title: falls back to the index page title.
       { type: 'page', id: 'page:/faq/', title: 'Questions', route: '/faq/' },
-      // Config title wins over the index page title.
-      { type: 'page', id: 'page:/guides/', title: 'Guides', route: '/guides/' },
+      // Config title wins over the index page title; folder color carries over.
+      { type: 'page', id: 'page:/guides/', title: 'Guides', route: '/guides/', color: '#f00' },
     ])
   })
 })

@@ -230,11 +230,12 @@
 
 .nav-link {
   padding-left: 29px;
+  color: var(--nav-folder-color, var(--text));
 }
 
 .nav-link:hover {
   background: var(--bg-muted);
-  color: var(--text-strong);
+  color: var(--nav-folder-color, var(--text-strong));
 }
 
 .nav-folder:hover,
@@ -287,7 +288,7 @@
 
 .nav-link.is-active {
   background: var(--accent-bg);
-  color: var(--accent-strong);
+  color: var(--nav-folder-color, var(--accent-strong));
   font-weight: 600;
 }
 
