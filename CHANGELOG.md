@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The last breadcrumb on a folder index page now shows the folder title (`config.yaml` `title`, else the humanized folder name) instead of the page's own title, such as its leading H1.
+- The last breadcrumb on a folder index page now shows the page's sidebar label (folder `config.yaml` `title`, else the humanized folder name; the page title for single-index folders without a config title) instead of the page's own title, such as its leading H1. Hidden index pages use the folder title.
 
 ### Changed
 
