@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-08
+
 ### Added
 
 - Markdown content negotiation for every published page: the build emits a sibling `*.md` artifact (`/` → `index.md`, `/foo/bar/` → `foo/bar.md`), Vite `start` / `preview` serve it for path or `Accept: text/markdown`, and Docker nginx maps the same Accept rule plus `text/markdown` for `*.md` URLs.
@@ -56,5 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The mobile sidebar drawer no longer bounces when scrolling.
 - Mermaid Download and Copy menus are no longer clipped by wide diagrams.
 
-[Unreleased]: https://github.com/LucaNerlich/docs-renderer/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/LucaNerlich/docs-renderer/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/LucaNerlich/docs-renderer/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/LucaNerlich/docs-renderer/releases/tag/v1.0.0
