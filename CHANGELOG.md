@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-08
+
+### Added
+
+- Static Markdown documentation site built with Vite and React that reads `docs/`, prerenders every route, and ships a fuzzy search index.
+- Sidebar navigation that follows the `docs/` folder tree, with per-folder `config.yaml` for ordering, hidden, and draft content.
+- Mermaid diagram rendering with Pele, including readable contrast in dark mode.
+- `npm start` script and a multi-stage Docker image that serves the prerendered site with nginx, clean routes, asset caching, and a 404 page.
+- Interactive demo islands in Markdown via `{{demo:Name}}` shortcodes, without MDX.
+- Frontmatter `slug` overrides for public URLs, and a `redirects.ts` inventory that emits nginx 301 redirects.
+- Optional build-time image optimization with sharp, configurable via `DOCS_OPTIMIZE_IMAGES`, `DOCS_IMAGE_MAX_WIDTH`, and `DOCS_IMAGE_QUALITY`.
+- Folder `expanded: true` option to open a sidebar folder by default.
+- Obsidian syntax support: `![[image]]` embeds, relative images, `[[Page]]` wiki links with labels and heading anchors, and foldable `> [!type]` callouts.
+- Image lightbox with zoom, captions, and a counter, plus full-resolution zoom variants for wide images (`DOCS_LIGHTBOX_MAX_WIDTH`).
+- Light and dark theme color overrides from a `theme` block in `docs/config.yaml`.
+- Per-folder sidebar title colors via `color` in folder `config.yaml`.
+- Folder `index.md` pages now act as the folder's sidebar link instead of a duplicate child page.
+- Mobile "On this page" table of contents for long docs.
+- Search shortcut (Ctrl K or ⌘ K) and a per-page `search: false` opt-out.
+- Mermaid diagram Download (PNG, SVG, `.mmd`) and Copy (Mermaid source, SVG, PNG) menus.
+- README documentation for authoring, folder configuration, redirects, and the build architecture.
+
+### Changed
+
+- UI is built on React Spectrum 2.
+- Pages and client bundles are smaller: the topbar and sidebar are shared through nginx SSI includes, page bodies load on navigation, and search and Spectrum load lazily.
+- Sidebar folders start collapsed at every nesting level unless they set `expanded: true`.
+- Search returns section-level results with match snippets and prefetches its index on hover or focus for a faster first open.
+
+### Fixed
+
+- Draft folders are skipped before their pages are read, so their frontmatter can no longer collide with published routes or fail the build.
+- Opening search no longer shifts the page or misaligns the search overlay.
+- Long code blocks and tables no longer cause horizontal page overflow.
+- The mobile sidebar drawer no longer bounces when scrolling.
+- Mermaid Download and Copy menus are no longer clipped by wide diagrams.
+
+[Unreleased]: https://github.com/LucaNerlich/docs-renderer/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/LucaNerlich/docs-renderer/releases/tag/v1.0.0
