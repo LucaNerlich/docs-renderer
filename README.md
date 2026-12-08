@@ -2,8 +2,9 @@
 
 Static documentation site for Markdown. Vite + React + React Spectrum, with a build-time content pipeline.
 
-- Reads pages from `docs/` and prerenders every route to static HTML.
+- Reads pages from `docs/` and prerenders every route to static HTML (and a sibling `.md` source artifact).
 - Trailing-slash routes; optional frontmatter `slug`; duplicate routes fail the build.
+- Markdown content negotiation: `/page.md` or `Accept: text/markdown` returns the page source.
 - Shared topbar/sidebar via nginx SSI; article bodies stay out of the prod client bundle (`vite` serve keeps `page.html` for HMR).
 - Local Fuse.js search index; Mermaid → SVG via [Pele](https://pele.run); optional sharp image optimize.
 - Lazy-loaded image lightbox ([yet-another-react-lightbox](https://yet-another-react-lightbox.com/)): every content image on a page forms one zoomable gallery.
@@ -28,11 +29,11 @@ flowchart LR
   end
 
   subgraph output [Static output]
-    DIST["dist/\npages · chrome · search-index\nnginx-redirects.conf · assets"]
+    DIST["dist/\npages · *.md · chrome · search-index\nnginx-redirects.conf · assets"]
   end
 
   subgraph serve [Serve]
-    NGINX["nginx\nSSI · 301s · static files"]
+    NGINX["nginx\nSSI · 301s · *.md / Accept · static files"]
   end
 
   MD --> DOCS
@@ -87,7 +88,7 @@ flowchart TD
   PR --> DONE["dist/ ready · dist-ssr removed"]
 
   subgraph clientPlugins [During client Vite build]
-    DP["docsPlugin\nvirtual:docs · search-index.json\nnginx-redirects.conf"]
+    DP["docsPlugin\nvirtual:docs · *.md · search-index.json\nnginx-redirects.conf"]
     REACT["react + React Compiler"]
     OPT["optimizeImagesPlugin\ncloseBundle: sharp on dist rasters"]
   end
@@ -118,14 +119,15 @@ docker build -t docs-renderer .
 docker run --rm -p 8080:80 docs-renderer
 ```
 
-Node builds `dist/`; nginx serves it with SSI, clean directory routes, asset caching, `404.html`, and exact-match `301`s from `nginx-redirects.conf`.
+Node builds `dist/`; nginx serves it with SSI, clean directory routes, Markdown artifacts, asset caching, `404.html`, and exact-match `301`s from `nginx-redirects.conf`.
 
 ## Project layout
 
 ```text
 docs/                      Markdown + folder config.yaml
 redirects.ts               Typed redirect inventory → nginx 301s
-plugins/docs.ts            Scanner, markdown, nav, search index
+plugins/docs.ts            Scanner, markdown, nav, search index, *.md emit
+plugins/markdown-negotiate.ts  Route ↔ *.md paths, Accept parsing, Vite middleware
 plugins/routes.ts          Trailing-slash + slug helpers
 plugins/redirects.ts       Validate + emit nginx redirects
 plugins/demo-shortcode.ts  {{demo:Name}} → island placeholder
@@ -135,7 +137,7 @@ plugins/optimize-images.ts sharp resize/re-encode in dist/ + lightbox variants
 plugins/ssi-preview.ts     Expand SSI for vite preview
 scripts/prerender.mjs      Static HTML + shared chrome SSI
 scripts/chrome-ssi.mjs     SSI include helpers
-docker/nginx.conf          SSI + redirects.d include
+docker/nginx.conf          SSI + redirects.d + Markdown negotiation
 src/                       React app, demos, styles
 ```
 
@@ -248,6 +250,27 @@ How they work:
 
 HTML meta-refresh stubs under `dist/<from>/` are optional for hosts without nginx; they are not the Coolify success path. Keep `redirects.ts` as the single source of truth — do not hand-maintain a second nginx map.
 
+## Markdown content negotiation
+
+Every published page also emits its **source Markdown** (frontmatter included) next to the HTML route:
+
+| HTML route | Markdown artifact |
+| --- | --- |
+| `/` | `dist/index.md` → `/index.md` |
+| `/algebra/fractions/` | `dist/algebra/fractions.md` → `/algebra/fractions.md` |
+| `/examples/custom-slug/` (via `slug`) | `dist/examples/custom-slug.md` |
+
+**Path-based (works everywhere):** request `/some/page.md`. Static hosts, `vite preview`, Docker/nginx, and `npm start` all serve `text/markdown`.
+
+**Accept-based:** send `Accept: text/markdown` (or `text/x-markdown`) **without** also listing `text/html` / `application/xhtml+xml`, against the normal HTML URL (`/some/page/` or `/`). Vite `start` / `preview` parse q-values and prefer Markdown only when its quality is higher than HTML. nginx uses a simpler `map`: if the header mentions HTML, it keeps HTML; otherwise a Markdown Accept serves the sibling `.md` file. Browsers keep getting HTML; agents/curl that ask for Markdown get the source.
+
+Hosts that only expose static files (no nginx Accept map) still support `*.md` URLs from the build output — document that path for CDN-only deploys.
+
+```sh
+curl -sL http://127.0.0.1:8080/algebra/fractions.md
+curl -sL -H 'Accept: text/markdown' http://127.0.0.1:8080/algebra/fractions/
+```
+
 ## Markdown
 
 GFM (tables, task lists, fenced code). Code is highlighted at build time. Relative `.md` links rewrite to routes; external links open in a new tab; links to drafts warn.
@@ -343,7 +366,9 @@ Unknown names or inline shortcodes **fail the build**. Register in `src/demos/na
 
 ```text
 dist/index.html
+dist/index.md
 dist/<route>/index.html
+dist/<route>.md            # sibling of the HTML directory (slug-aware)
 dist/assets/chrome/{topbar,sidebar}.html
 dist/search-index.json
 dist/nginx-redirects.conf
@@ -352,7 +377,7 @@ dist/assets/docs/...   images referenced from docs/ (+ .lightbox.webp variants)
 dist/assets/...
 ```
 
-Pages keep article markup inline and SSI-include shared chrome. After hydrate, the client updates active nav and applies folder-collapse prefs. Unknown URLs should serve `404.html`; if a host falls back to another page, the client uses `data-route` on `<html>` to recover without a hydration error.
+Pages keep article markup inline and SSI-include shared chrome. After hydrate, the client updates active nav and applies folder-collapse prefs. Unknown URLs should serve `404.html`; if a host falls back to another page, the client uses `data-route` on `<html>` to recover without a hydration error. See [Markdown content negotiation](#markdown-content-negotiation).
 
 ## Theme
 

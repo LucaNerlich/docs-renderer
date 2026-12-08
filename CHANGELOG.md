@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Markdown content negotiation for every published page: the build emits a sibling `*.md` artifact (`/` → `index.md`, `/foo/bar/` → `foo/bar.md`), Vite `start` / `preview` serve it for path or `Accept: text/markdown`, and Docker nginx maps the same Accept rule plus `text/markdown` for `*.md` URLs.
+
 ### Fixed
 
 - The last breadcrumb on a folder index page now shows the page's sidebar label (folder `config.yaml` `title`, else the humanized folder name; the page title for single-index folders without a config title) instead of the page's own title, such as its leading H1. Hidden index pages use the folder title.
