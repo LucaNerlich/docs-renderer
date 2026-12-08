@@ -129,7 +129,6 @@ interface RenderedPage {
   html: string
   headings: TocHeading[]
   chunks: SearchChunk[]
-  breadcrumb: Breadcrumb[]
   description: string
 }
 
@@ -403,7 +402,6 @@ async function buildDocs(
       html: extracted.html,
       headings: extracted.headings,
       chunks: extracted.chunks,
-      breadcrumb: breadcrumbFor(page, folders, routeMap, site),
       description: page.description || site.description,
     })
   }
@@ -411,6 +409,13 @@ async function buildDocs(
   rendered.sort((a, b) => comparePages(a.raw, b.raw))
 
   const nav = buildNavigation(rendered, folders, site)
+  const navTitles = navTitlesByRoute(nav)
+  const breadcrumbs = new Map(
+    rendered.map((page) => [
+      page.raw.route,
+      breadcrumbFor(page.raw, folders, routeMap, site, navTitles),
+    ]),
+  )
   const pageMap: Record<string, DocsPage> = {}
 
   for (const page of rendered) {
@@ -420,7 +425,7 @@ async function buildDocs(
       description: page.description,
       html: page.html,
       headings: page.headings,
-      breadcrumb: page.breadcrumb,
+      breadcrumb: breadcrumbs.get(page.raw.route) ?? [],
       source: page.raw.rel,
       hidden: page.raw.hidden,
     }
@@ -431,7 +436,7 @@ async function buildDocs(
       searchable: page.raw.searchable,
       route: page.raw.route,
       title: page.raw.title,
-      breadcrumbTitles: page.breadcrumb.map((item) => item.title),
+      breadcrumbTitles: (breadcrumbs.get(page.raw.route) ?? []).map((item) => item.title),
       chunks: page.chunks,
     })),
   )
@@ -814,6 +819,7 @@ export function breadcrumbFor(
   folders: Map<string, FolderConfig>,
   routeMap: Map<string, string>,
   site: SiteConfig,
+  navTitles: Map<string, string>,
 ): Breadcrumb[] {
   if (page.route === '/') return []
 
@@ -829,15 +835,28 @@ export function breadcrumbFor(
     })
   }
 
-  // A folder index page is titled after its folder, like the ancestor crumbs.
-  const lastSegment = page.folderSegments.at(-1)
+  // An index page's crumb names its folder as the sidebar labels it, not by
+  // its leading H1 (often a generic "Summary").
+  const folderSegment = page.isIndex ? page.folderSegments.at(-1) : undefined
   items.push({
-    title:
-      page.isIndex && lastSegment !== undefined
-        ? folders.get(page.folderSegments.join('/'))?.title ?? humanize(lastSegment)
-        : page.title,
+    title: folderSegment
+      ? (navTitles.get(page.route) ??
+        folders.get(page.folderSegments.join('/'))?.title ??
+        humanize(folderSegment))
+      : page.title,
   })
   return items
+}
+
+export function navTitlesByRoute(
+  nodes: NavNode[],
+  titles = new Map<string, string>(),
+): Map<string, string> {
+  for (const node of nodes) {
+    if (node.route) titles.set(node.route, node.title)
+    if (node.type === 'folder') navTitlesByRoute(node.children, titles)
+  }
+  return titles
 }
 
 export function buildNavigation(
