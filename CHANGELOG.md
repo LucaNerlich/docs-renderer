@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Pandoc / Obsidian trailing heading ids (`## Title {#custom-id}`) are stripped from heading text and TOC labels, and applied as the HTML `id` (rehype-slug keeps authored ids). Plain headings still get github-slugger ids.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added
