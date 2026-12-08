@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A folder whose only page is its `index.md` now shows as a plain sidebar page link titled with the folder `config.yaml` title (falling back to the page title), instead of a folder row without children.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added
