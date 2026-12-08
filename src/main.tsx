@@ -6,6 +6,7 @@ import './styles/markdown.css'
 // Generated from `theme:` in docs/config.yaml; keep last so overrides win.
 import 'virtual:docs-theme.css'
 import App from './App.tsx'
+import { normalizePath } from './lib/path'
 
 const container = document.getElementById('root')
 
@@ -31,9 +32,4 @@ if (container.hasChildNodes()) {
   }
 } else {
   createRoot(container).render(app)
-}
-
-function normalizePath(pathname: string): string {
-  if (!pathname || pathname === '/') return '/'
-  return pathname.endsWith('/') ? pathname : `${pathname}/`
 }

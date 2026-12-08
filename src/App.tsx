@@ -11,6 +11,7 @@ import type { DocsPage, NavPage } from './lib/content'
 import { flattenNav } from './lib/nav'
 import { enhanceMermaidDiagrams } from './lib/mermaid-download'
 import { ensurePageHtml, resolvePageHtml } from './lib/page-html'
+import { normalizePath } from './lib/path'
 
 const SearchPalette = lazy(() => import('./components/SearchPalette'))
 
@@ -446,11 +447,6 @@ function initialRoute(initialPath?: string): RouteState {
     pathname: normalizePath(window.location.pathname),
     hash: window.location.hash,
   }
-}
-
-function normalizePath(pathname: string): string {
-  if (!pathname || pathname === '/') return '/'
-  return pathname.endsWith('/') ? pathname : `${pathname}/`
 }
 
 function decodeHash(hash: string): string {
