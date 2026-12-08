@@ -29,6 +29,7 @@ function page(
       hidden: false,
       searchable: true,
       body: '',
+      markdown: '',
       anchors: [],
       ...extra,
     },
