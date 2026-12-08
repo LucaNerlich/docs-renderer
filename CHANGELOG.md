@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The last breadcrumb on a folder index page now shows the folder title (`config.yaml` `title`, else the humanized folder name) instead of the page's own title, such as its leading H1.
+
 ### Changed
 
 - A folder whose only page is its `index.md` now shows as a plain sidebar page link titled with the folder `config.yaml` title (falling back to the page title) and keeping the folder `color`, instead of a folder row without children.
