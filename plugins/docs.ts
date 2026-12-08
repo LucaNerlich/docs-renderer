@@ -833,7 +833,7 @@ function breadcrumbFor(
   return items
 }
 
-function buildNavigation(
+export function buildNavigation(
   pages: RenderedPage[],
   folders: Map<string, FolderConfig>,
   site: SiteConfig,
@@ -914,6 +914,19 @@ function buildNavigation(
       const indexPage = child.children.find(isIndexPage)
       const nested = toNav(child)
       if (nested.length === 0 && !indexPage) return []
+      // A folder whose only child is its index page becomes a plain page link
+      // titled after the folder config, not a childless folder row.
+      if (indexPage && child.children.length === 1) {
+        return [
+          {
+            type: 'page',
+            id: `page:${indexPage.page.route}`,
+            title: folders.get(child.segments.join('/'))?.title ?? indexPage.page.title,
+            route: indexPage.page.route,
+            ...(child.color ? { color: child.color } : {}),
+          },
+        ]
+      }
       const folder: NavFolder = {
         type: 'folder',
         id: `folder:${child.segments.join('/')}`,
