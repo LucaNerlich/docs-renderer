@@ -17,12 +17,12 @@ import type { RedirectEntry } from './plugins/redirects.ts'
 
 const entries: RedirectEntry[] = [
   // Filesystem path abandoned after slug override on demos/08-slug-example.md
-  { from: '/demos/08-slug-example/', to: '/examples/custom-slug/' },
+  { from: '/demos/08-slug-example', to: '/examples/custom-slug' },
 
   // Array form: multiple legacy URLs → one canonical page
   {
-    from: ['/legacy/slug-demo/', '/old/examples/custom-slug/'],
-    to: '/examples/custom-slug/',
+    from: ['/legacy/slug-demo', '/old/examples/custom-slug'],
+    to: '/examples/custom-slug',
   },
 ]
 

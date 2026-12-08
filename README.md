@@ -3,7 +3,7 @@
 Static documentation site for Markdown. Vite + React + React Spectrum, with a build-time content pipeline.
 
 - Reads pages from `docs/` and prerenders every route to static HTML (and a sibling `.md` source artifact).
-- Trailing-slash routes; optional frontmatter `slug`; duplicate routes fail the build.
+- Clean routes without a trailing slash (`/` for the site root); optional frontmatter `slug`; duplicate routes fail the build.
 - Markdown content negotiation: `/page.md` or `Accept: text/markdown` returns the page source.
 - Shared topbar/sidebar via nginx SSI; article bodies stay out of the prod client bundle (`vite` serve keeps `page.html` for HMR).
 - Local Fuse.js search index; Mermaid → SVG via [Pele](https://pele.run); optional sharp image optimize.
@@ -128,7 +128,7 @@ docs/                      Markdown + folder config.yaml
 redirects.ts               Typed redirect inventory → nginx 301s
 plugins/docs.ts            Scanner, markdown, nav, search index, *.md emit
 plugins/markdown-negotiate.ts  Route ↔ *.md paths, Accept parsing, Vite middleware
-plugins/routes.ts          Trailing-slash + slug helpers
+plugins/routes.ts          Canonical path + slug helpers
 plugins/redirects.ts       Validate + emit nginx redirects
 plugins/demo-shortcode.ts  {{demo:Name}} → island placeholder
 plugins/obsidian.ts        Obsidian embeds, wiki links, callouts
@@ -158,14 +158,14 @@ Sidebar structure follows the **folder tree**, not slug overrides. Slugs change 
 
 ### Pages and routes
 
-Each `docs/**/*.md` file is one page. Default route follows the path (always trailing slash):
+Each `docs/**/*.md` file is one page. Default route follows the path (no trailing slash; site root is `/`):
 
 | File | Route |
 | --- | --- |
 | `docs/index.md` | `/` |
-| `docs/arithmetic/fractions.md` | `/arithmetic/fractions/` |
-| `docs/algebra/index.md` | `/algebra/` |
-| `docs/demos/08-slug-example.md` with `slug: /examples/custom-slug/` | `/examples/custom-slug/` |
+| `docs/arithmetic/fractions.md` | `/arithmetic/fractions` |
+| `docs/algebra/index.md` | `/algebra` |
+| `docs/demos/08-slug-example.md` with `slug: /examples/custom-slug` | `/examples/custom-slug` |
 
 First `#` heading is the title (removed from the body); otherwise the file name is used. Duplicate public routes **fail the build**.
 
@@ -176,7 +176,7 @@ First `#` heading is the title (removed from the body); otherwise the file name 
 title: Solving quadratic equations
 description: Used for search results and page metadata.
 order: 2
-slug: /algebra/quadratic-equations/
+slug: /algebra/quadratic-equations
 draft: false
 hidden: false
 search: true
@@ -188,7 +188,7 @@ search: true
 | `title` | Overrides the first heading |
 | `description` | Metadata and search description |
 | `order` | Sort among siblings |
-| `slug` | Public URL override (`/…/`). Sidebar still follows the filesystem folder |
+| `slug` | Public URL override (`/…`). Sidebar still follows the filesystem folder |
 | `draft` | Excluded from the build (no HTML, nav, or search) |
 | `hidden` | Built and searchable; omitted from sidebar and prev/next |
 | `search` | Set `false` to omit from `search-index.json` (nav still follows `hidden`) |
@@ -221,7 +221,7 @@ Root `docs/config.yaml` also supplies the site **title** (header / `<title>` suf
 
 **Inheritance:** a page is draft/hidden if its own frontmatter sets it **or** any ancestor folder does. Sorting: explicit `order` first; unordered items after, then by title.
 
-**Folder index:** a folder's `index.md` is its landing page. The sidebar folds it into the folder title: the title links to `/folder/` and the chevron expands the children, so the index page is not listed as a duplicate child entry. A folder whose only page is `index.md` shows as a plain page link instead of a folder row, titled with the folder `config.yaml` `title` (else the page title) and keeping the folder `color`. An index page's last breadcrumb uses the same label as its sidebar entry (the folder title for hidden index pages), not the page's own title.
+**Folder index:** a folder's `index.md` is its landing page. The sidebar folds it into the folder title: the title links to `/folder` and the chevron expands the children, so the index page is not listed as a duplicate child entry. A folder whose only page is `index.md` shows as a plain page link instead of a folder row, titled with the folder `config.yaml` `title` (else the page title) and keeping the folder `color`. An index page's last breadcrumb uses the same label as its sidebar entry (the folder title for hidden index pages), not the page's own title.
 
 **Sidebar expand:** folders start collapsed at every nesting level in SSI chrome and on first paint. `expanded: true` opts in only that folder — nested children stay collapsed unless they also set `expanded: true`. After hydrate, a stored `localStorage` set (`docs-collapsed-folders-v2`) wins when present; otherwise defaults apply — collapsed, plus `expanded: true` folders, plus ancestors of the current route (and the active folder on its own index route) so the active page stays visible.
 
@@ -235,18 +235,18 @@ When you rename a page, change a `slug`, or retire a URL, keep the old path work
 type Redirect = { from: string | string[]; to: string }
 
 export const redirects: Redirect[] = [
-  { from: '/demos/08-slug-example/', to: '/examples/custom-slug/' },
-  { from: ['/legacy/slug-demo/', '/old/examples/custom-slug/'], to: '/examples/custom-slug/' },
+  { from: '/demos/08-slug-example', to: '/examples/custom-slug' },
+  { from: ['/legacy/slug-demo', '/old/examples/custom-slug'], to: '/examples/custom-slug' },
 ]
 ```
 
 How they work:
 
-1. **Author** lists abandoned `from` paths and a canonical `to` in `redirects.ts` (string or string[] for many→one).
-2. **Build** normalizes every path to trailing-slash form, then **fails** on duplicate `from`, `from` that shadows a built page, missing `to` (must reach a page, possibly via a redirect chain), cycles, self-redirects, or invalid paths.
-3. **Emit** `dist/nginx-redirects.conf` — one exact-match rule per entry: `location = /old/ { return 301 /new/; }`.
-4. **Serve (Docker / Coolify):** the image copies that fragment into `/etc/nginx/redirects.d/`; `docker/nginx.conf` includes it. Hard loads and bookmarks get a real **HTTP 301**.
-5. **Client SPA does not redirect** — in-app navigation only knows canonical `pageMap` routes. Redirects matter for full page loads / external links.
+1. **Author** lists abandoned `from` paths and a canonical `to` in `redirects.ts` (string or string[] for many→one). Trailing slashes are optional in the inventory; the build strips them.
+2. **Build** normalizes every path to no-trailing-slash form, then **fails** on duplicate `from`, `from` that shadows a built page, missing `to` (must reach a page, possibly via a redirect chain), cycles, self-redirects, or invalid paths.
+3. **Emit** `dist/nginx-redirects.conf` — exact-match rules for each entry and its trailing-slash twin: `location = /old { return 301 /new; }` plus `location = /old/ { … }`.
+4. **Serve (Docker / Coolify):** the image copies that fragment into `/etc/nginx/redirects.d/`; `docker/nginx.conf` includes it. Hard loads and bookmarks get a real **HTTP 301**. nginx also 301s other `/page/` URLs to `/page`.
+5. **Client SPA does not apply the inventory** — in-app navigation only knows canonical `pageMap` routes (and strips a trailing slash via `history.replaceState`). Inventory redirects matter for full page loads / external links.
 
 HTML meta-refresh stubs under `dist/<from>/` are optional for hosts without nginx; they are not the Coolify success path. Keep `redirects.ts` as the single source of truth — do not hand-maintain a second nginx map.
 
@@ -257,18 +257,18 @@ Every published page also emits its **source Markdown** (frontmatter included) n
 | HTML route | Markdown artifact |
 | --- | --- |
 | `/` | `dist/index.md` → `/index.md` |
-| `/algebra/fractions/` | `dist/algebra/fractions.md` → `/algebra/fractions.md` |
-| `/examples/custom-slug/` (via `slug`) | `dist/examples/custom-slug.md` |
+| `/algebra/fractions` | `dist/algebra/fractions.md` → `/algebra/fractions.md` |
+| `/examples/custom-slug` (via `slug`) | `dist/examples/custom-slug.md` |
 
 **Path-based (works everywhere):** request `/some/page.md`. Static hosts, `vite preview`, Docker/nginx, and `npm start` all serve `text/markdown`.
 
-**Accept-based:** send `Accept: text/markdown` (or `text/x-markdown`) **without** also listing `text/html` / `application/xhtml+xml`, against the normal HTML URL (`/some/page/` or `/`). Vite `start` / `preview` parse q-values and prefer Markdown only when its quality is higher than HTML. nginx uses a simpler `map`: if the header mentions HTML, it keeps HTML; otherwise a Markdown Accept serves the sibling `.md` file. Browsers keep getting HTML; agents/curl that ask for Markdown get the source.
+**Accept-based:** send `Accept: text/markdown` (or `text/x-markdown`) **without** also listing `text/html` / `application/xhtml+xml`, against the normal HTML URL (`/some/page` or `/`). Vite `start` / `preview` parse q-values and prefer Markdown only when its quality is higher than HTML. nginx uses a simpler `map`: if the header mentions HTML, it keeps HTML; otherwise a Markdown Accept serves the sibling `.md` file. Browsers keep getting HTML; agents/curl that ask for Markdown get the source.
 
 Hosts that only expose static files (no nginx Accept map) still support `*.md` URLs from the build output — document that path for CDN-only deploys.
 
 ```sh
 curl -sL http://127.0.0.1:8080/algebra/fractions.md
-curl -sL -H 'Accept: text/markdown' http://127.0.0.1:8080/algebra/fractions/
+curl -sL -H 'Accept: text/markdown' http://127.0.0.1:8080/algebra/fractions
 ```
 
 ## Markdown

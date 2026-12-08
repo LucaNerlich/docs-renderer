@@ -13,7 +13,11 @@ function page(
   const segments = rel.replace(/\.md$/, '').split('/')
   const isIndex = segments.at(-1) === 'index'
   const folderSegments = segments.slice(0, -1)
-  const route = `/${(isIndex ? folderSegments : segments).join('/')}/`
+  const route = isIndex
+    ? folderSegments.length > 0
+      ? `/${folderSegments.join('/')}`
+      : '/'
+    : `/${segments.join('/')}`
   return {
     raw: {
       absPath: `/docs/${rel}`,
@@ -55,13 +59,13 @@ describe('buildNavigation', () => {
         type: 'folder',
         id: 'folder:api',
         title: 'Api',
-        route: '/api/',
-        children: [{ type: 'page', id: 'page:/api/auth/', title: 'Auth', route: '/api/auth/' }],
+        route: '/api',
+        children: [{ type: 'page', id: 'page:/api/auth', title: 'Auth', route: '/api/auth' }],
       },
       // No config title: falls back to the index page title.
-      { type: 'page', id: 'page:/faq/', title: 'Questions', route: '/faq/' },
+      { type: 'page', id: 'page:/faq', title: 'Questions', route: '/faq' },
       // Config title wins over the index page title; folder color carries over.
-      { type: 'page', id: 'page:/guides/', title: 'Guides', route: '/guides/', color: '#f00' },
+      { type: 'page', id: 'page:/guides', title: 'Guides', route: '/guides', color: '#f00' },
     ])
   })
 })
@@ -96,7 +100,7 @@ describe('breadcrumbFor', () => {
   it('titles a folder index page with its sidebar folder label', () => {
     assert.deepEqual(crumbs('customers/santander/index.md'), [
       { title: 'Site', route: '/' },
-      { title: 'Customers', route: '/customers/' },
+      { title: 'Customers', route: '/customers' },
       // Config without a title: humanized folder name, as in the sidebar.
       { title: 'Santander' },
     ])
@@ -119,8 +123,8 @@ describe('breadcrumbFor', () => {
   it('keeps the page title for non-index pages', () => {
     assert.deepEqual(crumbs('customers/santander/notes.md'), [
       { title: 'Site', route: '/' },
-      { title: 'Customers', route: '/customers/' },
-      { title: 'Santander', route: '/customers/santander/' },
+      { title: 'Customers', route: '/customers' },
+      { title: 'Santander', route: '/customers/santander' },
       { title: 'Meeting Notes' },
     ])
   })
