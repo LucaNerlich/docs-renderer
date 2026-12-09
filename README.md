@@ -381,7 +381,7 @@ Pages keep article markup inline and SSI-include shared chrome. After hydrate, t
 
 ## Theme
 
-Base palette: tokens in `src/index.css` (`:root` / `html[data-theme="dark"]`). Layout/search: `src/styles/app.css`. Markdown/Mermaid: `src/styles/markdown.css`. Lightbox (lazy): `src/styles/lightbox.css`. Light/dark toggle follows OS preference and stores the choice in `localStorage`.
+Design tokens: `src/styles/tokens.css` (`:root` / `html[data-theme="dark"]`, see [Design tokens](#design-tokens)). Base element styles: `src/index.css`. Layout/search: `src/styles/app.css`. Markdown/Mermaid: `src/styles/markdown.css`. Lightbox (lazy): `src/styles/lightbox.css`. Light/dark toggle follows OS preference and stores the choice in `localStorage`.
 
 Override color tokens in the **root** `docs/config.yaml` without touching CSS:
 
