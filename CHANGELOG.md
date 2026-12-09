@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CSS design tokens moved to `src/styles/tokens.css` and cover colour, type, spacing, radii, shadows, layers, motion and layout. Component styles reference tokens instead of literal values, and all existing custom property names and `theme` overrides keep working.
+- Spacing, font sizes, weights, radii and shadows snap to a short token scale, so some UI spacing changes by 1-4px (for example sidebar rows, callout and code block padding). `--code-bg` and `--code-border` now default to `--bg-muted` and `--border`.
 - The first breadcrumb shows a home icon instead of the site title. Screen readers still announce the site title, and search breadcrumbs are unchanged.
 
 ### Fixed
