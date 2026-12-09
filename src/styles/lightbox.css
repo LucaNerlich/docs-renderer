@@ -9,7 +9,7 @@
   --yarl__counter_color: var(--text-muted);
   --yarl__slide_icon_loading_color: var(--text-muted);
   --yarl__slide_captions_container_background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
-  --yarl__slide_captions_container_padding: 10px var(--space-lg);
+  --yarl__slide_captions_container_padding: var(--space-md) var(--space-lg);
   --yarl__slide_description_color: var(--text);
 
   font-family: var(--font-sans);

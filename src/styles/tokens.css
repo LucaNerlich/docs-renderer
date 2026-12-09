@@ -88,8 +88,8 @@
   --text-faint: #8c8c8c;
   --border: #e3e3e3;
   --border-strong: #cacaca;
-  --code-bg: #f5f5f5;
-  --code-border: #e8e8e8;
+  --code-bg: var(--bg-muted);
+  --code-border: var(--border);
 
   /* Colour: accent and status */
   --accent: #1473e6;
@@ -133,8 +133,8 @@ html[data-theme="dark"] {
   --text-faint: #7e7e7e;
   --border: #343434;
   --border-strong: #4b4b4b;
-  --code-bg: #262626;
-  --code-border: #333333;
+  --code-bg: var(--bg-muted);
+  --code-border: var(--border);
 
   --accent: #63aefb;
   --accent-strong: #93c7ff;

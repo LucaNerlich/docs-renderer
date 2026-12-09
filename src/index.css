@@ -59,14 +59,14 @@ kbd {
   min-width: 20px;
   align-items: center;
   justify-content: center;
-  padding: 2px 5px;
+  padding: var(--space-2xs) var(--space-xs);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   background: var(--bg-muted);
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  line-height: 1.3;
+  line-height: var(--line-height-tight);
 }
 
 @media (prefers-reduced-motion: reduce) {
