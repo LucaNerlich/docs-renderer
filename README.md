@@ -381,7 +381,7 @@ Pages keep article markup inline and SSI-include shared chrome. After hydrate, t
 
 ## Theme
 
-Base palette: tokens in `src/index.css` (`:root` / `html[data-theme="dark"]`). Layout/search: `src/styles/app.css`. Markdown/Mermaid: `src/styles/markdown.css`. Lightbox (lazy): `src/styles/lightbox.css`. Light/dark toggle follows OS preference and stores the choice in `localStorage`.
+Design tokens: `src/styles/tokens.css` (`:root` / `html[data-theme="dark"]`, see [Design tokens](#design-tokens)). Base element styles: `src/index.css`. Layout/search: `src/styles/app.css`. Markdown/Mermaid: `src/styles/markdown.css`. Lightbox (lazy): `src/styles/lightbox.css`. Light/dark toggle follows OS preference and stores the choice in `localStorage`.
 
 Override color tokens in the **root** `docs/config.yaml` without touching CSS:
 
@@ -405,6 +405,25 @@ color: "#b45309"
 ```
 
 Only the sidebar label changes; hover and active states keep the theme colors.
+
+### Design tokens
+
+`src/styles/tokens.css` holds every design value; the component styles (`src/index.css`, `src/styles/*.css`) only reference tokens. Colour tokens have a light value on `:root` and a dark value on `html[data-theme="dark"]`. The `theme` keys above can override the surface, text, border, code, accent and `danger` colours; override any other token with plain CSS on `:root`.
+
+| Category | Tokens |
+| --- | --- |
+| Layout | `--topbar-height`, `--sidebar-width`, `--toc-width`, `--content-width` |
+| Type | `--font-sans`, `--font-mono`; `--font-size-xs` / `sm` / `md` / `base` / `lg` (11, 13, 14, 15, 16px) and `--font-size-display`; `--font-weight-semibold` / `bold`; `--line-height-tight` / `snug` / `normal` / `relaxed`; `--letter-spacing-tight` / `caps` |
+| Spacing | `--space-2xs` to `--space-6xl`: 2, 4, 8, 12, 16, 20, 24, 32, 48, 64, 96px |
+| Radii | `--radius-xs` (4px), `--radius-sm` (6px), `--radius` (8px), `--radius-lg` (12px) |
+| Colour | `--bg`, `--bg-subtle`, `--bg-muted`, `--bg-elevated`, `--text`, `--text-strong`, `--text-muted`, `--text-faint`, `--border`, `--border-strong`, `--code-bg`, `--code-border`, `--accent`, `--accent-strong`, `--accent-bg`, `--accent-border`, `--on-accent`, `--brand`, `--brand-alt`, `--success`, `--warning`, `--danger`, `--purple`, `--syntax-*` |
+| Effects | `--shadow-sm`, `--shadow-lg`, `--scrim`, `--focus-ring` |
+| Layers | `--z-sticky`, `--z-drawer` (scrims sit one below), `--z-overlay` |
+| Motion | `--duration-fast` (120ms), `--duration-slow` (200ms) |
+
+Reuse the closest existing token, and derive one-off values with `calc()` or `color-mix()` instead of adding a token. Article typography inside `.doc-content` stays in `em` / `rem` so it follows the reader's font size.
+
+Breakpoints are plain literals because custom properties do not work in `@media` queries: `1180px` (TOC rail becomes the floating "On this page" button, also `MOBILE_TOC_QUERY` in `src/components/Toc.tsx`), `1024px` (sidebar becomes a drawer) and `720px` (compact top bar and larger touch targets).
 
 ## Notes
 
