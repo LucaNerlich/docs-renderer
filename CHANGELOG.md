@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The first breadcrumb shows a home icon instead of the site title. Screen readers still announce the site title, and search breadcrumbs are unchanged.
+
 ### Fixed
 
 - Pandoc / Obsidian trailing heading ids (`## Title {#custom-id}`) are stripped from heading text and TOC labels, and applied as the HTML `id` (rehype-slug keeps authored ids). Plain headings still get github-slugger ids.

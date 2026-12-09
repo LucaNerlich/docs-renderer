@@ -5,7 +5,7 @@ import ContentLightbox from './components/ContentLightbox'
 import Sidebar from './components/Sidebar'
 import Toc from './components/Toc'
 import Topbar from './components/Topbar'
-import { ArrowIcon } from './components/Icons'
+import { ArrowIcon, HomeIcon } from './components/Icons'
 import { demoLoaders, isDemoName } from './demos/registry'
 import type { DocsPage, NavPage } from './lib/content'
 import { flattenNav } from './lib/nav'
@@ -375,7 +375,16 @@ function Article({ page, previous, next }: ArticleProps) {
               const last = index === page.breadcrumb.length - 1
               return (
                 <li key={`${item.title}-${index}`}>
-                  {item.route && !last ? (
+                  {index === 0 && item.route === '/' && !last ? (
+                    <a
+                      href={item.route}
+                      className="breadcrumb-home"
+                      aria-label={item.title}
+                      title={item.title}
+                    >
+                      <HomeIcon width={14} height={14} />
+                    </a>
+                  ) : item.route && !last ? (
                     <a href={item.route}>{item.title}</a>
                   ) : (
                     <span aria-current={last ? 'page' : undefined}>{item.title}</span>
