@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Pandoc / Obsidian trailing heading ids (`## Title {#custom-id}`) are stripped from heading text and TOC labels, and applied as the HTML `id` (rehype-slug keeps authored ids). Plain headings still get github-slugger ids.
+- Search snippets no longer show raw HTML such as rendered Mermaid `<figure>` / `<svg>` markup or demo island tags. Raw HTML is left out of indexed text and section titles, while text between inline tags is still indexed.
+- The focused search input shows a single rounded focus ring in the theme `--focus-ring` token, instead of a rectangular native outline inside Spectrum's ring.
 
 ## [1.1.0] - 2026-12-08
 

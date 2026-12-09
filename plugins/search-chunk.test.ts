@@ -63,6 +63,40 @@ ${filler}
     const chunks = extractSearchChunks('', 'Fallback description')
     assert.deepEqual(chunks, [{ section: '', text: 'Fallback description' }])
   })
+
+  it('leaves raw HTML such as rendered Mermaid figures out of search text', () => {
+    const figure =
+      '<figure class="mermaid-diagram"><svg xmlns="http://www.w3.org/2000/svg"><text>Node label</text></svg></figure>'
+    const chunks = extractSearchChunks(`## Flow <small>beta</small>
+
+Before the diagram.
+
+${figure}
+
+After the diagram, press <kbd>Ctrl</kbd> to continue.
+
+- Nested item
+
+  ${figure}
+
+## Demo
+
+<div class="demo-island" data-demo="CounterDemo"><span>Interactive demo</span></div>
+
+Demo caption.
+`)
+
+    assert.deepEqual(
+      chunks.map(({ section, text }) => ({ section, text })),
+      [
+        {
+          section: 'Flow beta',
+          text: 'Before the diagram. After the diagram, press Ctrl to continue. Nested item',
+        },
+        { section: 'Demo', text: 'Demo caption.' },
+      ],
+    )
+  })
 })
 
 describe('buildSearchItems', () => {
