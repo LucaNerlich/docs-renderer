@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { Connect } from 'vite'
+import { isInsideDir } from './path-containment.ts'
 import { normalizeRoute } from './routes.ts'
 
 export const MARKDOWN_CONTENT_TYPE = 'text/markdown; charset=utf-8'
@@ -53,8 +54,15 @@ export function routeFromRequestPath(pathname: string): string | null {
 export function acceptsMarkdown(acceptHeader: string | undefined): boolean {
   if (!acceptHeader?.trim()) return false
 
-  let markdownQ = -1
-  let htmlQ = -1
+  type WeightedMatch = { specificity: number; q: number }
+  let markdown: WeightedMatch | null = null
+  let html: WeightedMatch | null = null
+  const record = (current: WeightedMatch | null, specificity: number, q: number) =>
+    current === null ||
+    specificity > current.specificity ||
+    (specificity === current.specificity && q > current.q)
+      ? { specificity, q }
+      : current
 
   for (const part of acceptHeader.split(',')) {
     const segments = part.trim().split(';')
@@ -63,21 +71,30 @@ export function acceptsMarkdown(acceptHeader: string | undefined): boolean {
 
     let q = 1
     for (const param of segments.slice(1)) {
-      const match = /^\s*q\s*=\s*([0-9]*\.?[0-9]+)\s*$/i.exec(param)
+      const match = /^\s*q\s*=\s*([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*$/i.exec(param)
       if (!match) continue
       const parsed = Number(match[1])
       q = Number.isFinite(parsed) ? parsed : 0
     }
 
     if (media === 'text/markdown' || media === 'text/x-markdown') {
-      markdownQ = Math.max(markdownQ, q)
+      markdown = record(markdown, 2, q)
     } else if (media === 'text/html' || media === 'application/xhtml+xml') {
-      htmlQ = Math.max(htmlQ, q)
+      html = record(html, 2, q)
+    } else if (media === 'text/*') {
+      markdown = record(markdown, 1, q)
+      html = record(html, 1, q)
+    } else if (media === '*/*') {
+      markdown = record(markdown, 0, q)
+      html = record(html, 0, q)
     }
   }
 
-  if (markdownQ < 0) return false
-  if (htmlQ < 0) return true
+  const markdownQ = markdown?.q ?? -1
+  const htmlQ = html?.q ?? -1
+
+  if (markdownQ <= 0) return false
+  if (htmlQ <= 0) return true
   return markdownQ > htmlQ
 }
 
@@ -129,6 +146,7 @@ export function createMarkdownMiddleware(options: {
       try {
         const rawPath = (req.url ?? '/').split('?')[0] || '/'
         const pathname = stripBasePath(rawPath, base)
+        res.setHeader('Vary', 'Accept')
         const wantsPath = /\.md$/i.test(pathname)
         const wantsAccept = !wantsPath && acceptsMarkdown(req.headers.accept)
         if (!wantsPath && !wantsAccept) {
@@ -157,7 +175,6 @@ export function createMarkdownMiddleware(options: {
         res.statusCode = 200
         res.setHeader('Content-Type', MARKDOWN_CONTENT_TYPE)
         res.setHeader('Cache-Control', 'no-cache')
-        res.setHeader('Vary', 'Accept')
         res.end(markdown)
       } catch (error) {
         next(error)
@@ -175,8 +192,7 @@ export function createDistMarkdownMiddleware(
     base,
     getMarkdown: async (route) => {
       const file = path.join(distDir, markdownArtifactPath(route))
-      const relative = path.relative(distDir, file)
-      if (relative.startsWith('..') || path.isAbsolute(relative)) return null
+      if (!isInsideDir(distDir, file)) return null
       try {
         return await fs.readFile(file, 'utf8')
       } catch {

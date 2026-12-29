@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import matter from 'gray-matter'
+import { escapeHtml } from '../scripts/escape-html.ts'
+import { isInsideDir } from './path-containment.ts'
 import GithubSlugger from 'github-slugger'
 import { toString as mdastToString } from 'mdast-util-to-string'
 import { render as renderMermaid } from 'pele'
@@ -31,19 +32,15 @@ import { redirects as siteRedirects } from '../redirects.ts'
 import { knownDemoNames, remarkDemoShortcodes } from './demo-shortcode.ts'
 import {
   ATTACHMENTS_FOLDER,
-  DOCS_ASSET_DIR,
   createDocsAssets,
   createImageIndex,
   imageContentType,
   isImageFile,
+  isInDraftFolder,
   rehypeDocImages,
-  type LightboxVariantSource,
+  safeDecode,
 } from './doc-images.ts'
-import {
-  applyHeadingIds,
-  readHeadingId,
-  remarkHeadingIds,
-} from './heading-ids.ts'
+import { applyHeadingIds, headingDomId, readHeadingId } from './heading-ids.ts'
 import {
   createPageIndex,
   obsidianPlainText,
@@ -58,24 +55,17 @@ import {
   markdownArtifactPath,
 } from './markdown-negotiate.ts'
 import {
-  OPTIMIZE_IMAGES_PLUGIN_NAME,
-  renderLightboxVariant,
+  DOCS_ASSET_DIR,
+  resolveImageOptimizeSettings,
   type ImageOptimizeSettings,
-  type OptimizeImagesApi,
 } from './optimize-images.ts'
 import {
   renderNginxRedirects,
   validateRedirects,
   type FlatRedirect,
 } from './redirects.ts'
-import { normalizeRoute, routeFromFilePath } from './routes.ts'
-import {
-  buildSearchItems,
-  collectSearchChunks,
-  compactSearchItem,
-  SEARCH_CHUNK_HEADING_DEPTH,
-  type SearchChunk,
-} from './search-chunk.ts'
+import { resolvePageRoute, routeFromFilePath } from './routes.ts'
+import { buildSearchItems, extractSearchTree, type SearchChunk } from './search-chunk.ts'
 import {
   parseCssValue,
   parseThemeConfig,
@@ -83,19 +73,12 @@ import {
   type ThemeConfig,
 } from './theme.ts'
 
-export { SEARCH_TEXT_MAX } from './search-chunk.ts'
-
 type DocsLogger = Pick<Logger, 'warn'>
 
 const VIRTUAL_ID = 'virtual:docs'
 const RESOLVED_ID = '\0virtual:docs'
 const THEME_VIRTUAL_ID = 'virtual:docs-theme.css'
 const THEME_RESOLVED_ID = '\0virtual:docs-theme.css'
-
-interface DocsPluginOptions {
-  docsDir?: string
-  siteTitle?: string
-}
 
 interface FolderConfig {
   title?: string
@@ -111,17 +94,9 @@ interface FolderConfig {
   theme?: ThemeConfig
 }
 
-interface Frontmatter extends FolderConfig {
-  slug?: string
-  /** When false, page is omitted from search-index.json (nav still follows `hidden`). */
-  search?: boolean
-}
-
 interface RawPage {
-  absPath: string
   rel: string
   route: string
-  segments: string[]
   folderSegments: string[]
   isIndex: boolean
   title: string
@@ -137,13 +112,7 @@ interface RawPage {
   anchors: HeadingAnchor[]
 }
 
-interface RenderedPage {
-  raw: RawPage
-  html: string
-  headings: TocHeading[]
-  chunks: SearchChunk[]
-  description: string
-}
+type RenderedPage = RawPage & RenderResult
 
 interface BuiltDocs {
   site: SiteConfig
@@ -152,10 +121,8 @@ interface BuiltDocs {
   search: SearchItem[]
   redirects: FlatRedirect[]
   theme?: ThemeConfig
-  /** Referenced docs images: output file name (`assets/docs/…`) → absolute source path. */
-  assets: ReadonlyMap<string, string>
-  /** Lightbox variants to encode: output file name → source and target size. */
-  lightboxVariants: ReadonlyMap<string, LightboxVariantSource>
+  /** Referenced docs images: output file name (`assets/docs/…`) → source path or optimized bytes. */
+  assets: ReadonlyMap<string, string | Buffer>
   /** Public route → full Markdown source for `*.md` / Accept negotiation. */
   markdownByRoute: Record<string, string>
 }
@@ -172,7 +139,7 @@ type InternalFolder = {
 
 type InternalNavNode = InternalFolder | { kind: 'page'; page: RawPage }
 
-export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
+export function docsPlugin(): Plugin {
   let docsRoot = path.resolve(process.cwd(), 'docs')
   let logger: DocsLogger = { warn: (message) => console.warn(message) }
   let isSsr = false
@@ -184,7 +151,7 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
   let modelPromise: Promise<BuiltDocs> | null = null
 
   const getModel = () => {
-    modelPromise ??= buildDocs(docsRoot, options, logger, base, imageSettings)
+    modelPromise ??= buildDocs(docsRoot, logger, base, imageSettings)
     return modelPromise
   }
 
@@ -193,15 +160,12 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
     enforce: 'pre',
 
     configResolved(config) {
-      docsRoot = path.resolve(config.root, options.docsDir ?? 'docs')
+      docsRoot = path.resolve(config.root, 'docs')
       logger = config.logger
       isSsr = Boolean(config.build.ssr)
       includePageHtml = isSsr || config.command === 'serve'
       base = config.base
-      const optimizer = config.plugins.find(
-        (plugin) => plugin.name === OPTIMIZE_IMAGES_PLUGIN_NAME,
-      ) as Plugin<OptimizeImagesApi> | undefined
-      imageSettings = config.command === 'build' ? (optimizer?.api?.settings() ?? null) : null
+      imageSettings = config.command === 'build' ? resolveImageOptimizeSettings() : null
     },
 
     resolveId(id) {
@@ -225,7 +189,7 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
 
       let reloadTimer: NodeJS.Timeout | undefined
       const scheduleReload = (file: string) => {
-        if (!isInside(docsRoot, file)) return
+        if (!isInsideDir(docsRoot, file)) return
         modelPromise = null
         clearTimeout(reloadTimer)
         reloadTimer = setTimeout(() => {
@@ -289,8 +253,11 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
               next()
               return
             }
-            const body = await fs.readFile(file)
-            res.setHeader('Content-Type', imageContentType(file))
+            const body = typeof file === 'string' ? await fs.readFile(file) : file
+            res.setHeader(
+              'Content-Type',
+              imageContentType(typeof file === 'string' ? file : pathname),
+            )
             res.setHeader('Cache-Control', 'no-cache')
             res.end(body)
           })
@@ -325,11 +292,11 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
           })
         }
         for (const [fileName, file] of model.assets) {
-          this.emitFile({ type: 'asset', fileName, source: await fs.readFile(file) })
-        }
-        for (const [fileName, { file, width, height, quality }] of model.lightboxVariants) {
-          const source = await renderLightboxVariant(file, { width, height }, quality, logger)
-          this.emitFile({ type: 'asset', fileName, source })
+          this.emitFile({
+            type: 'asset',
+            fileName,
+            source: typeof file === 'string' ? await fs.readFile(file) : file,
+          })
         }
       }
       return getModel().then(emit)
@@ -337,10 +304,7 @@ export function docsPlugin(options: DocsPluginOptions = {}): Plugin {
   }
 
   function searchIndex(model: BuiltDocs): SearchIndex {
-    return {
-      version: 1,
-      items: model.search.map(compactSearchItem),
-    }
+    return { version: 1, items: model.search }
   }
 }
 
@@ -363,7 +327,6 @@ function serializeModel(model: BuiltDocs, includePageHtml: boolean): string {
 
 async function buildDocs(
   docsRoot: string,
-  options: DocsPluginOptions,
   logger: DocsLogger,
   base: string,
   imageSettings: ImageOptimizeSettings | null,
@@ -376,7 +339,7 @@ async function buildDocs(
   const { folders, files, images, draftFolders } = await scanDocs(docsRoot, logger)
   const rootConfig = folders.get('') ?? {}
   const site: SiteConfig = {
-    title: rootConfig.title ?? options.siteTitle ?? 'Documentation',
+    title: rootConfig.title ?? 'Documentation',
     description: rootConfig.description ?? '',
   }
   const theme = rootConfig.theme
@@ -403,6 +366,10 @@ async function buildDocs(
     const key = stripMarkdownExtension(page.rel)
     if (page.draft) {
       draftKeys.add(key)
+      if (page.isIndex) {
+        const folderKey = page.folderSegments.join('/')
+        if (folderKey) draftKeys.add(folderKey)
+      }
       continue
     }
     routeMap.set(key, page.route)
@@ -410,7 +377,7 @@ async function buildDocs(
   }
 
   const imageIndex = createImageIndex(images, draftFolders)
-  const assets = createDocsAssets(docsRoot, base, imageSettings)
+  const assets = createDocsAssets(docsRoot, base, imageSettings, logger)
   const pageIndex = createPageIndex(
     rawPages.map((page) => ({
       rel: page.rel,
@@ -437,49 +404,35 @@ async function buildDocs(
       pages: pageIndex,
     })
 
-    rendered.push({
-      raw: page,
-      html: extracted.html,
-      headings: extracted.headings,
-      chunks: extracted.chunks,
-      description: page.description || site.description,
-    })
+    rendered.push({ ...page, ...extracted })
   }
 
-  rendered.sort((a, b) => comparePages(a.raw, b.raw))
+  rendered.sort(comparePages)
 
   const nav = buildNavigation(rendered, folders, site)
   const navTitles = navTitlesByRoute(nav)
-  const breadcrumbs = new Map(
-    rendered.map((page) => [
-      page.raw.route,
-      breadcrumbFor(page.raw, folders, routeMap, site, navTitles),
-    ]),
-  )
   const pageMap: Record<string, DocsPage> = {}
   const markdownByRoute: Record<string, string> = {}
 
   for (const page of rendered) {
-    pageMap[page.raw.route] = {
-      route: page.raw.route,
-      title: page.raw.title,
-      description: page.description,
+    pageMap[page.route] = {
+      route: page.route,
+      title: page.title,
+      description: page.description || site.description,
       html: page.html,
       headings: page.headings,
-      breadcrumb: breadcrumbs.get(page.raw.route) ?? [],
-      source: page.raw.rel,
-      hidden: page.raw.hidden,
+      breadcrumb: breadcrumbFor(page, folders, routeMap, site, navTitles),
     }
-    markdownByRoute[page.raw.route] = page.raw.markdown
+    markdownByRoute[page.route] = page.markdown
   }
 
   const search = buildSearchItems(
-    rendered.map((page) => ({
-      searchable: page.raw.searchable,
-      route: page.raw.route,
-      title: page.raw.title,
-      breadcrumbTitles: (breadcrumbs.get(page.raw.route) ?? []).map((item) => item.title),
-      chunks: page.chunks,
+    rendered.map(({ searchable, route, title, chunks }) => ({
+      searchable,
+      route,
+      title,
+      breadcrumbTitles: pageMap[route].breadcrumb.map((item) => item.title),
+      chunks,
     })),
   )
 
@@ -496,7 +449,6 @@ async function buildDocs(
     redirects,
     theme,
     assets: assets.files,
-    lightboxVariants: assets.variants,
     markdownByRoute,
   }
 }
@@ -515,13 +467,15 @@ async function scanDocs(rootDir: string, logger: DocsLogger): Promise<ScanResult
   const images: string[] = []
   const draftFolders = new Set<string>()
 
-  async function walk(dir: string) {
-    const relDir = toPosix(path.relative(rootDir, dir))
-    const config = await readFolderConfig(dir, relDir, logger)
-    folders.set(relDir, config)
-    if (config.draft === true) {
-      draftFolders.add(relDir)
-      return
+  async function walk(dir: string, imagesOnly = false) {
+    if (!imagesOnly) {
+      const relDir = toPosix(path.relative(rootDir, dir))
+      const config = await readFolderConfig(dir, relDir, logger)
+      folders.set(relDir, config)
+      if (config.draft === true) {
+        draftFolders.add(relDir)
+        return
+      }
     }
 
     const entries = await fs.readdir(dir, { withFileTypes: true })
@@ -530,23 +484,10 @@ async function scanDocs(rootDir: string, logger: DocsLogger): Promise<ScanResult
       const abs = path.join(dir, entry.name)
       if (entry.isDirectory()) {
         // Obsidian attachment folders hold embed targets only: never pages or nav.
-        if (entry.name === ATTACHMENTS_FOLDER) await collectImages(abs)
-        else await walk(abs)
-      } else if (entry.isFile() && /\.md$/i.test(entry.name)) {
+        await walk(abs, imagesOnly || entry.name === ATTACHMENTS_FOLDER)
+      } else if (!imagesOnly && entry.isFile() && /\.md$/i.test(entry.name)) {
         files.push(abs)
       } else if (entry.isFile() && isImageFile(entry.name)) {
-        images.push(toPosix(path.relative(rootDir, abs)))
-      }
-    }
-  }
-
-  async function collectImages(dir: string) {
-    const entries = await fs.readdir(dir, { withFileTypes: true })
-    for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue
-      const abs = path.join(dir, entry.name)
-      if (entry.isDirectory()) await collectImages(abs)
-      else if (entry.isFile() && isImageFile(entry.name)) {
         images.push(toPosix(path.relative(rootDir, abs)))
       }
     }
@@ -590,11 +531,7 @@ async function readFolderConfig(
       )
     }
     return {
-      title: stringValue(data.title, 'title', source, logger),
-      description: stringValue(data.description, 'description', source, logger),
-      order: numberValue(data.order, 'order', source, logger),
-      draft: booleanValue(data.draft, 'draft', source, logger),
-      hidden: booleanValue(data.hidden, 'hidden', source, logger),
+      ...commonFields(data, source, logger),
       expanded: booleanValue(data.expanded, 'expanded', source, logger),
       color:
         relDir === '' || data.color === undefined || data.color === null
@@ -619,21 +556,14 @@ async function readPage(
 
   let parsed: { content: string; data: unknown }
   try {
-    parsed = matter(raw)
+    parsed = splitFrontmatter(raw)
   } catch (error) {
     throw new Error(`[docs] Could not parse frontmatter in ${rel}: ${message(error)}`)
   }
 
   const data = isRecord(parsed.data) ? parsed.data : {}
-  const frontmatter: Frontmatter = {
-    title: stringValue(data.title, 'title', rel, logger),
-    description: stringValue(data.description, 'description', rel, logger),
-    order: numberValue(data.order, 'order', rel, logger),
-    draft: booleanValue(data.draft, 'draft', rel, logger),
-    hidden: booleanValue(data.hidden, 'hidden', rel, logger),
-    search: booleanValue(data.search, 'search', rel, logger),
-    slug: stringValue(data.slug, 'slug', rel, logger),
-  }
+  const frontmatter = commonFields(data, rel, logger)
+  const slug = stringValue(data.slug, 'slug', rel, logger)
 
   const tree = markdownParser.parse(parsed.content)
   applyHeadingIds(tree)
@@ -645,18 +575,15 @@ async function readPage(
   const parts = relNoExt === '' ? [] : relNoExt.split('/')
   const base = parts.length > 0 ? parts[parts.length - 1] : ''
   const isIndex = base.toLowerCase() === 'index'
-  const segments = isIndex ? parts.slice(0, -1) : parts
-  const folderSegments = isIndex ? segments : segments.slice(0, -1)
+  const folderSegments = parts.slice(0, -1)
   const pathRoute = routeFromFilePath(relNoExt, isIndex)
-  const route = frontmatter.slug
-    ? normalizeRoute(frontmatter.slug, `${rel} slug`)
-    : pathRoute
+  const route = resolvePageRoute(pathRoute, rel, slug)
 
   const chain = folderChain(rel).map((folder) => folders.get(folder) ?? {})
   const draft = frontmatter.draft === true || chain.some((folder) => folder.draft === true)
   const hidden = frontmatter.hidden === true || chain.some((folder) => folder.hidden === true)
   // `hidden` only drops the page from nav; search stays on unless `search: false`.
-  const searchable = frontmatter.search !== false
+  const searchable = booleanValue(data.search, 'search', rel, logger) !== false
 
   const folderTitle = isIndex
     ? folderSegments.length > 0
@@ -666,10 +593,8 @@ async function readPage(
     : humanize(base)
 
   return {
-    absPath,
     rel,
     route,
-    segments,
     folderSegments,
     isIndex,
     title: frontmatter.title ?? leadingHeading ?? folderTitle,
@@ -686,11 +611,25 @@ async function readPage(
 
 const markdownParser = unified().use(remarkParse).use(remarkGfm)
 
-interface ExtractState {
-  headings: TocHeading[]
-  headingIds: WeakMap<Heading, string>
-  chunks: SearchChunk[]
-  description: string
+/** Split a leading `---` YAML block from the Markdown body. */
+function splitFrontmatter(raw: string): { data: unknown; content: string } {
+  const text = raw.replace(/^\uFEFF/, '')
+  if (!text.startsWith('---') || text[3] === '-') return { data: {}, content: text }
+  const rest = text.slice(3)
+  const end = rest.indexOf('\n---')
+  const block = end === -1 ? rest : rest.slice(0, end)
+  const content = end === -1 ? '' : rest.slice(end + 4).replace(/^\r?\n/, '')
+  return { data: parseYaml(block), content }
+}
+
+function commonFields(data: Record<string, unknown>, source: string, logger: DocsLogger): FolderConfig {
+  return {
+    title: stringValue(data.title, 'title', source, logger),
+    description: stringValue(data.description, 'description', source, logger),
+    order: numberValue(data.order, 'order', source, logger),
+    draft: booleanValue(data.draft, 'draft', source, logger),
+    hidden: booleanValue(data.hidden, 'hidden', source, logger),
+  }
 }
 
 interface RenderContext extends ObsidianContext {
@@ -707,12 +646,7 @@ interface RenderResult {
 }
 
 async function renderMarkdown(source: string, context: RenderContext): Promise<RenderResult> {
-  const state: ExtractState = {
-    headings: [],
-    headingIds: new WeakMap(),
-    chunks: [],
-    description: context.description,
-  }
+  let extracted: Omit<RenderResult, 'html'> = { headings: [], chunks: [] }
 
   const file = await unified()
     .use(remarkParse)
@@ -723,8 +657,9 @@ async function renderMarkdown(source: string, context: RenderContext): Promise<R
       sourceRel: context.sourceRel,
       knownDemos: knownDemoNames(),
     })
-    .use(remarkHeadingIds)
-    .use(remarkExtract, state)
+    .use(() => (tree: Root) => {
+      extracted = extractSearchTree(tree, context.description)
+    })
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeRaw)
     .use(rehypeSlug)
@@ -734,7 +669,7 @@ async function renderMarkdown(source: string, context: RenderContext): Promise<R
     .use(rehypeStringify, { allowDangerousHtml: true })
     .process(source)
 
-  return { html: String(file), headings: state.headings, chunks: state.chunks }
+  return { html: String(file), ...extracted }
 }
 
 function remarkMermaid(options: { sourceRel: string; logger: DocsLogger }) {
@@ -770,34 +705,6 @@ function remarkMermaid(options: { sourceRel: string; logger: DocsLogger }) {
   }
 }
 
-function remarkExtract(state: ExtractState) {
-  return (tree: Root) => {
-    const first = tree.children[0]
-    if (first?.type === 'heading' && first.depth === 1) {
-      tree.children.shift()
-    }
-
-    const slugger = new GithubSlugger()
-    visit(tree, 'heading', (node: Heading) => {
-      const text = cleanText(mdastToString(node))
-      if (!text) return
-      const id = headingDomId(node, text, slugger)
-      state.headingIds.set(node, id)
-      if (node.depth === 2 || node.depth === 3) {
-        state.headings.push({ id, text, depth: node.depth })
-      }
-    })
-
-    state.chunks.push(
-      ...collectSearchChunks(tree, {
-        description: state.description,
-        headingIds: state.headingIds,
-        maxDepth: SEARCH_CHUNK_HEADING_DEPTH,
-      }),
-    )
-  }
-}
-
 function rehypeDocLinks(context: RenderContext) {
   return (tree: HastRoot) => {
     visit(tree, 'element', (node: Element) => {
@@ -823,12 +730,7 @@ function rehypeDocLinks(context: RenderContext) {
       if (!pathname) return
 
       const isMarkdownLink = /\.md$/i.test(pathname)
-      let decoded = pathname
-      try {
-        decoded = decodeURIComponent(pathname)
-      } catch {
-        // Keep the original value when it is not valid percent-encoding.
-      }
+      const decoded = safeDecode(pathname)
 
       let key = path.posix.normalize(
         path.posix.join(path.posix.dirname(context.sourceRel), decoded),
@@ -845,9 +747,7 @@ function rehypeDocLinks(context: RenderContext) {
 
       if (
         context.draftKeys.has(key) ||
-        [...context.draftFolders].some((folder) =>
-          folder === '' || key === folder || key.startsWith(`${folder}/`),
-        )
+        isInDraftFolder(key, context.draftFolders)
       ) {
         context.logger.warn(
           `[docs] ${context.sourceRel}: link points to a draft page (${pathname})`,
@@ -905,7 +805,7 @@ export function navTitlesByRoute(
 }
 
 export function buildNavigation(
-  pages: RenderedPage[],
+  pages: RawPage[],
   folders: Map<string, FolderConfig>,
   site: SiteConfig,
 ): NavNode[] {
@@ -946,9 +846,9 @@ export function buildNavigation(
   }
 
   for (const page of pages) {
-    if (page.raw.hidden) continue
-    const folder = ensureFolder(page.raw.folderSegments)
-    folder.children.push({ kind: 'page', page: page.raw })
+    if (page.hidden) continue
+    const folder = ensureFolder(page.folderSegments)
+    folder.children.push({ kind: 'page', page })
   }
 
   const isIndexPage = (
@@ -1069,21 +969,13 @@ function headingAnchors(tree: Root): HeadingAnchor[] {
   visit(tree, 'heading', (node: Heading) => {
     if (node === leading && node.depth === 1) return
     const text = cleanText(obsidianPlainText(mdastToString(node)))
-    if (text) anchors.push({ text, id: headingDomId(node, text, slugger) })
+    if (!text && !readHeadingId(node)) return
+    const id = headingDomId(node, text, slugger)
+    if (text) anchors.push({ text, id })
   })
   const title = leadingH1(tree)
   if (title) anchors.push({ text: title, id: '' })
   return anchors
-}
-
-/** Match rehype-slug: keep authored ids, reserve them in the slugger. */
-function headingDomId(node: Heading, text: string, slugger: GithubSlugger): string {
-  const explicit = readHeadingId(node)
-  if (explicit) {
-    slugger.slug(explicit)
-    return explicit
-  }
-  return slugger.slug(text)
 }
 
 function stripMarkdownExtension(value: string): string {
@@ -1101,11 +993,6 @@ function cleanText(value: string): string {
 
 function toPosix(value: string): string {
   return value.split(path.sep).join('/')
-}
-
-function isInside(root: string, file: string): boolean {
-  const rel = path.relative(root, file)
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1152,14 +1039,6 @@ function booleanValue(
   if (typeof value === 'boolean') return value
   logger.warn(`[docs] ${source}: "${key}" must be true or false, ignoring`)
   return undefined
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
 }
 
 function message(error: unknown): string {

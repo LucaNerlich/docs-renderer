@@ -1,11 +1,10 @@
-import type { ComponentType } from 'react'
-import { DEMO_NAMES, type DemoName, isDemoName } from './names'
+/** Closed registry of interactive demos that Markdown may embed via `{{demo:Name}}`. */
+export const DEMO_MODULES = {
+  CounterDemo: './CounterDemo.tsx',
+} as const
 
-export { DEMO_NAMES, isDemoName }
-export type { DemoName }
+export type DemoName = keyof typeof DEMO_MODULES
 
-type DemoComponent = ComponentType
-
-export const demoLoaders: Record<DemoName, () => Promise<DemoComponent>> = {
-  CounterDemo: () => import('./CounterDemo').then((mod) => mod.default),
+export function isDemoName(name: string): name is DemoName {
+  return Object.hasOwn(DEMO_MODULES, name)
 }

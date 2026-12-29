@@ -1,6 +1,6 @@
 # docs-renderer
 
-Static documentation site for Markdown. Vite + React + React Spectrum, with a build-time content pipeline.
+Static documentation site for Markdown. Vite + React, with a build-time content pipeline.
 
 - Reads pages from `docs/` and prerenders every route to static HTML (and a sibling `.md` source artifact).
 - Clean routes without a trailing slash (`/` for the site root); optional frontmatter `slug`; duplicate routes fail the build.
@@ -8,7 +8,7 @@ Static documentation site for Markdown. Vite + React + React Spectrum, with a bu
 - Shared topbar/sidebar via nginx SSI; article bodies stay out of the prod client bundle (`vite` serve keeps `page.html` for HMR).
 - Local Fuse.js search index; Mermaid → SVG via [Pele](https://pele.run); optional sharp image optimize.
 - Lazy-loaded image lightbox ([yet-another-react-lightbox](https://yet-another-react-lightbox.com/)): every content image on a page forms one zoomable gallery.
-- Demo islands via `{{demo:Name}}` shortcodes (no MDX). UI: [React Spectrum 2](https://react-spectrum.adobe.com/).
+- Demo islands via `{{demo:Name}}` shortcodes (no MDX).
 
 ## Architecture
 
@@ -24,7 +24,7 @@ flowchart LR
     DOCS["docsPlugin\nscan · markdown · Pele · demos\nnav · search · redirect validate"]
     CLIENT["Vite client build"]
     SSR["Vite SSR build"]
-    PRERENDER["prerender.mjs\nHTML + SSI chrome"]
+    PRERENDER["prerender.ts\nHTML + SSI chrome"]
     IMG["optimizeImagesPlugin\nsharp"]
   end
 
@@ -77,14 +77,14 @@ npm run preview
 `npm run build` is:
 
 ```sh
-tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.mjs
+tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.ts
 ```
 
 ```mermaid
 flowchart TD
   T["tsc -b"] --> VC["vite build (client)"]
   VC --> VS["vite build --ssr → dist-ssr"]
-  VS --> PR["scripts/prerender.mjs"]
+  VS --> PR["scripts/prerender.ts"]
   PR --> DONE["dist/ ready · dist-ssr removed"]
 
   subgraph clientPlugins [During client Vite build]
@@ -97,7 +97,7 @@ flowchart TD
   VC --- REACT
   VC --- OPT
 
-  subgraph prerenderSteps [prerender.mjs]
+  subgraph prerenderSteps [prerender.ts]
     CH["Write assets/chrome/{topbar,sidebar}.html"]
     PG["SSR each route → index.html with SSI includes"]
     NF["Write 404.html"]
@@ -135,8 +135,8 @@ plugins/obsidian.ts        Obsidian embeds, wiki links, callouts
 plugins/doc-images.ts      docs/ image lookup + content-hashed URLs
 plugins/optimize-images.ts sharp resize/re-encode in dist/ + lightbox variants
 plugins/ssi-preview.ts     Expand SSI for vite preview
-scripts/prerender.mjs      Static HTML + shared chrome SSI
-scripts/chrome-ssi.mjs     SSI include helpers
+scripts/prerender.ts       Static HTML + shared chrome SSI
+scripts/chrome-ssi.ts      SSI include helpers
 docker/nginx.conf          SSI + redirects.d + Markdown negotiation
 src/                       React app, demos, styles
 ```
@@ -351,7 +351,7 @@ Shortcode alone in its own paragraph:
 {{demo:CounterDemo}}
 ```
 
-Unknown names or inline shortcodes **fail the build**. Register in `src/demos/names.ts` + `src/demos/registry.ts`, then hydrate client-side (code-split). Not MDX — see `docs/demos/islands.md`.
+Unknown names or inline shortcodes **fail the build**. Register the name and its `*Demo.tsx` module in `src/demos/registry.ts`, then hydrate client-side (code-split). Not MDX — see `docs/demos/islands.md`.
 
 ## Search
 

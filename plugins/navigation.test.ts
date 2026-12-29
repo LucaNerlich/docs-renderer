@@ -8,7 +8,7 @@ type Folders = Parameters<typeof buildNavigation>[1]
 function page(
   rel: string,
   title: string,
-  extra: Partial<Pages[number]['raw']> = {},
+  extra: Partial<Pages[number]> = {},
 ): Pages[number] {
   const segments = rel.replace(/\.md$/, '').split('/')
   const isIndex = segments.at(-1) === 'index'
@@ -19,28 +19,20 @@ function page(
       : '/'
     : `/${segments.join('/')}`
   return {
-    raw: {
-      absPath: `/docs/${rel}`,
-      rel,
-      route,
-      segments,
-      folderSegments,
-      isIndex,
-      title,
-      description: '',
-      order: 1000,
-      draft: false,
-      hidden: false,
-      searchable: true,
-      body: '',
-      markdown: '',
-      anchors: [],
-      ...extra,
-    },
-    html: '',
-    headings: [],
-    chunks: [],
+    rel,
+    route,
+    folderSegments,
+    isIndex,
+    title,
     description: '',
+    order: 1000,
+    draft: false,
+    hidden: false,
+    searchable: true,
+    body: '',
+    markdown: '',
+    anchors: [],
+    ...extra,
   }
 }
 
@@ -86,14 +78,14 @@ describe('breadcrumbFor', () => {
     ['guides', { title: 'User Guides' }],
   ])
   const routeMap = new Map<string, string>()
-  for (const { raw } of pages) {
+  for (const raw of pages) {
     routeMap.set(raw.rel.replace(/\.md$/, ''), raw.route)
     if (raw.isIndex) routeMap.set(raw.folderSegments.join('/'), raw.route)
   }
   const navTitles = navTitlesByRoute(buildNavigation(pages, folders, site))
   const crumbs = (rel: string) => {
-    const target = pages.find(({ raw }) => raw.rel === rel)!
-    return breadcrumbFor(target.raw, folders, routeMap, site, navTitles)
+    const target = pages.find((raw) => raw.rel === rel)!
+    return breadcrumbFor(target, folders, routeMap, site, navTitles)
   }
   const lastCrumb = (rel: string) => crumbs(rel).at(-1)?.title
 

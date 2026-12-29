@@ -1,19 +1,25 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { nav, pageMap, site } from 'virtual:docs'
 import ContentLightbox from './components/ContentLightbox'
+import { lazyComponent } from './components/LazyComponent'
+import SearchDialog, { SearchStatus } from './components/SearchDialog'
 import Sidebar from './components/Sidebar'
 import Toc from './components/Toc'
 import Topbar from './components/Topbar'
 import { ArrowIcon, HomeIcon } from './components/Icons'
-import { demoLoaders, isDemoName } from './demos/registry'
+import { enhanceMermaidDiagrams } from './components/MermaidExportBar'
+import { loadDemo } from './demos/load'
+import { isDemoName } from './demos/registry'
 import type { DocsPage, NavPage } from './lib/content'
 import { flattenNav } from './lib/nav'
-import { enhanceMermaidDiagrams } from './lib/mermaid-download'
 import { ensurePageHtml, resolvePageHtml } from './lib/page-html'
 import { normalizePath } from './lib/path'
+import { getStorage, setStorage } from './lib/storage'
 
-const SearchPalette = lazy(() => import('./components/SearchPalette'))
+const { Lazy: SearchPalette, prefetch: prefetchSearchPalette } = lazyComponent(
+  () => import('./components/SearchPalette'),
+)
 
 const flatPages = flattenNav(nav)
 
@@ -28,14 +34,20 @@ interface RouteState {
 
 export default function App({ initialPath }: AppProps) {
   const [route, setRoute] = useState<RouteState>(() => initialRoute(initialPath))
+  const routeRef = useRef(route)
+  const navSeq = useRef(0)
+  const applyRoute = (next: RouteState) => {
+    routeRef.current = next
+    setRoute(next)
+  }
   const [searchOpen, setSearchOpen] = useState(false)
+  const closeSearch = () => setSearchOpen(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [scheme, setScheme] = useState<'light' | 'dark'>('light')
-  const [htmlVersion, setHtmlVersion] = useState(0)
 
   const page = pageMap[route.pathname]
 
-  const navigate = useCallback((to: string) => {
+  const navigate = (to: string) => {
     if (typeof window === 'undefined') return
 
     const url = new URL(to, window.location.href)
@@ -46,33 +58,35 @@ export default function App({ initialPath }: AppProps) {
 
     const pathname = normalizePath(url.pathname)
     const currentPath = normalizePath(window.location.pathname)
-    const finish = (bumpHtml: boolean) => {
+    const seq = ++navSeq.current
+    const finish = () => {
       window.history.pushState(null, '', `${pathname}${url.search}${url.hash}`)
-      setRoute({ pathname, hash: url.hash })
+      applyRoute({ pathname, hash: url.hash })
       setSearchOpen(false)
       setSidebarOpen(false)
-      if (bumpHtml) setHtmlVersion((value) => value + 1)
     }
 
     // Same-page hash jumps must not remount article HTML (TOC scroll spy + demos).
     if (pathname === currentPath && pageMap[pathname]) {
-      finish(false)
+      finish()
       return
     }
 
     if (pageMap[pathname]) {
       void ensurePageHtml(pathname)
         .then(() => {
-          finish(true)
+          if (seq === navSeq.current) finish()
         })
         .catch(() => {
-          window.location.assign(`${pathname}${url.search}${url.hash}`)
+          if (seq === navSeq.current) {
+            window.location.assign(`${pathname}${url.search}${url.hash}`)
+          }
         })
       return
     }
 
-    finish(false)
-  }, [])
+    finish()
+  }
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -90,23 +104,28 @@ export default function App({ initialPath }: AppProps) {
   useEffect(() => {
     const onPopState = () => {
       const pathname = normalizePath(window.location.pathname)
+      const hash = window.location.hash
+      const seq = ++navSeq.current
+      const current = routeRef.current
+      if (current.pathname === pathname) {
+        if (current.hash !== hash) applyRoute({ pathname, hash })
+        setSidebarOpen(false)
+        return
+      }
       if (pageMap[pathname]) {
         void ensurePageHtml(pathname)
-          .then(() => setHtmlVersion((value) => value + 1))
           .catch(() => {
             // Keep the route update even if content reload fails.
           })
           .finally(() => {
-            setRoute({ pathname, hash: window.location.hash })
+            if (seq !== navSeq.current) return
+            applyRoute({ pathname, hash })
             setSidebarOpen(false)
           })
         return
       }
 
-      setRoute({
-        pathname,
-        hash: window.location.hash,
-      })
+      applyRoute({ pathname, hash })
       setSidebarOpen(false)
     }
     window.addEventListener('popstate', onPopState)
@@ -126,6 +145,8 @@ export default function App({ initialPath }: AppProps) {
     }
     window.scrollTo(0, 0)
   }, [route])
+
+  const onLinkClick = useEffectEvent(navigate)
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
@@ -155,12 +176,12 @@ export default function App({ initialPath }: AppProps) {
       if (!pageMap[normalizePath(url.pathname)]) return
 
       event.preventDefault()
-      navigate(`${url.pathname}${url.search}${url.hash}`)
+      onLinkClick(`${url.pathname}${url.search}${url.hash}`)
     }
 
     document.addEventListener('click', onClick)
     return () => document.removeEventListener('click', onClick)
-  }, [navigate])
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -202,12 +223,7 @@ export default function App({ initialPath }: AppProps) {
   }, [searchOpen, sidebarOpen])
 
   useEffect(() => {
-    let stored: string | null = null
-    try {
-      stored = localStorage.getItem('docs-color-scheme')
-    } catch {
-      // Ignore unavailable storage.
-    }
+    const stored = getStorage('docs-color-scheme')
 
     const next =
       stored === 'dark' || stored === 'light'
@@ -220,7 +236,6 @@ export default function App({ initialPath }: AppProps) {
     // stored preference after hydration.
     setScheme(next)
     document.documentElement.dataset.theme = next
-    document.documentElement.dataset.colorScheme = next
   }, [])
 
   useEffect(() => {
@@ -235,12 +250,7 @@ export default function App({ initialPath }: AppProps) {
     setScheme((current) => {
       const next = current === 'dark' ? 'light' : 'dark'
       document.documentElement.dataset.theme = next
-      document.documentElement.dataset.colorScheme = next
-      try {
-        localStorage.setItem('docs-color-scheme', next)
-      } catch {
-        // Ignore unavailable storage.
-      }
+      setStorage('docs-color-scheme', next)
       return next
     })
   }
@@ -252,17 +262,20 @@ export default function App({ initialPath }: AppProps) {
       ? flatPages[currentIndex + 1]
       : undefined
 
+  const showToc = Boolean(page?.headings.length)
+
   return (
-    <div className="docs-shell" data-color-scheme={scheme}>
+    <div className="docs-shell">
       <Topbar
         siteTitle={site.title}
         scheme={scheme}
         onOpenSidebar={() => setSidebarOpen(true)}
         onOpenSearch={() => setSearchOpen(true)}
+        onPrefetchSearch={prefetchSearchPalette}
         onToggleScheme={toggleScheme}
       />
 
-      <div className={`docs-layout${page?.headings.length ? ' has-toc' : ''}`}>
+      <div className={`docs-layout${showToc ? ' has-toc' : ''}`}>
         <Sidebar
           nav={nav}
           currentRoute={route.pathname}
@@ -273,7 +286,7 @@ export default function App({ initialPath }: AppProps) {
         <main className="docs-main" id="main-content">
           {page ? (
             <Article
-              key={`${page.route}:${htmlVersion}`}
+              key={page.route}
               page={page}
               previous={previousPage}
               next={nextPage}
@@ -283,19 +296,17 @@ export default function App({ initialPath }: AppProps) {
           )}
         </main>
 
-        {page && page.headings.length > 0 && <Toc headings={page.headings} />}
+        {showToc && page && <Toc headings={page.headings} />}
       </div>
 
       {searchOpen && (
-        <Suspense fallback={null}>
+        <SearchDialog hasToc={showToc} onClose={closeSearch}>
           <SearchPalette
-            open={searchOpen}
-            nav={nav}
-            hasToc={Boolean(page?.headings.length)}
-            onClose={() => setSearchOpen(false)}
-            navigate={navigate}
+            props={{ nav, onClose: closeSearch, navigate }}
+            fallback={<SearchStatus onClose={closeSearch} />}
+            error={<SearchStatus failed onClose={closeSearch} />}
           />
-        </Suspense>
+        </SearchDialog>
       )}
     </div>
   )
@@ -340,22 +351,21 @@ function Article({ page, previous, next }: ArticleProps) {
     const roots: Root[] = []
     const disposeMermaid = enhanceMermaidDiagrams(container)
 
-    const mountIslands = async () => {
-      const nodes = container.querySelectorAll<HTMLElement>('[data-demo]')
-      for (const element of nodes) {
+    void (async () => {
+      for (const element of container.querySelectorAll<HTMLElement>('[data-demo]')) {
         const name = element.dataset.demo
         if (!name || !isDemoName(name)) continue
-
-        const Component = await demoLoaders[name]()
-        if (cancelled) return
-
-        const root = createRoot(element)
-        roots.push(root)
-        root.render(<Component />)
+        try {
+          const Component = await loadDemo(name)
+          if (cancelled) return
+          const root = createRoot(element)
+          roots.push(root)
+          root.render(<Component />)
+        } catch (error) {
+          console.error(`[docs] Failed to mount demo "${name}"`, error)
+        }
       }
-    }
-
-    void mountIslands()
+    })()
 
     return () => {
       cancelled = true

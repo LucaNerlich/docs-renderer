@@ -11,19 +11,19 @@
     />
     <title>Math Notes</title>
     <script>
+      var stored = null
       try {
-        var stored = localStorage.getItem('docs-color-scheme')
-        var scheme =
-          stored === 'dark' || stored === 'light'
-            ? stored
-            : window.matchMedia('(prefers-color-scheme: dark)').matches
-              ? 'dark'
-              : 'light'
-        document.documentElement.dataset.theme = scheme
-        document.documentElement.dataset.colorScheme = scheme
+        stored = localStorage.getItem('docs-color-scheme')
       } catch (error) {
-        document.documentElement.dataset.theme = 'light'
+        stored = null
       }
+      var scheme =
+        stored === 'dark' || stored === 'light'
+          ? stored
+          : window.matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light'
+      document.documentElement.dataset.theme = scheme
     </script>
   </head>
   <body>
