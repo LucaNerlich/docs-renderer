@@ -43,6 +43,16 @@ export default function App({ initialPath }: AppProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const closeSearch = () => setSearchOpen(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const searchTriggerRef = useRef<HTMLElement | null>(null)
+  const sidebarTriggerRef = useRef<HTMLElement | null>(null)
+  const openSearch = (trigger?: HTMLElement) => {
+    searchTriggerRef.current = trigger ?? null
+    setSearchOpen(true)
+  }
+  const openSidebar = (trigger?: HTMLElement) => {
+    sidebarTriggerRef.current = trigger ?? null
+    setSidebarOpen(true)
+  }
   const [scheme, setScheme] = useState<'light' | 'dark'>('light')
 
   const page = pageMap[route.pathname]
@@ -192,12 +202,16 @@ export default function App({ initialPath }: AppProps) {
 
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setSearchOpen((open) => !open)
+        setSearchOpen((open) => {
+          if (!open) searchTriggerRef.current = null
+          return !open
+        })
         return
       }
 
       if (!editable && event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault()
+        searchTriggerRef.current = null
         setSearchOpen(true)
       }
     }
@@ -269,8 +283,8 @@ export default function App({ initialPath }: AppProps) {
       <Topbar
         siteTitle={site.title}
         scheme={scheme}
-        onOpenSidebar={() => setSidebarOpen(true)}
-        onOpenSearch={() => setSearchOpen(true)}
+        onOpenSidebar={openSidebar}
+        onOpenSearch={openSearch}
         onPrefetchSearch={prefetchSearchPalette}
         onToggleScheme={toggleScheme}
       />
@@ -281,6 +295,7 @@ export default function App({ initialPath }: AppProps) {
           currentRoute={route.pathname}
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
+          triggerRef={sidebarTriggerRef}
         />
 
         <main className="docs-main" id="main-content">
@@ -300,7 +315,7 @@ export default function App({ initialPath }: AppProps) {
       </div>
 
       {searchOpen && (
-        <SearchDialog hasToc={showToc} onClose={closeSearch}>
+        <SearchDialog hasToc={showToc} onClose={closeSearch} triggerRef={searchTriggerRef}>
           <SearchPalette
             props={{ nav, onClose: closeSearch, navigate }}
             fallback={<SearchStatus onClose={closeSearch} />}
