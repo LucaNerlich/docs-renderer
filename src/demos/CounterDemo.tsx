@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import './CounterDemo.css'
 
 export default function CounterDemo() {
   const [count, setCount] = useState(0)

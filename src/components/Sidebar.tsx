@@ -1,11 +1,9 @@
-import { useEffect, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, RefObject } from 'react'
 import type { NavNode } from '../lib/content'
-import {
-  ancestorFolderIds,
-  folderIdsForRoute,
-  initialCollapsedFolders,
-} from '../lib/nav'
+import { folderIdsForRoute, initialCollapsedFolders } from '../lib/nav'
+import { getStorage, setStorage } from '../lib/storage'
+import { useModalFocus } from '../lib/useModalFocus'
 import { ChevronIcon, CloseIcon } from './Icons'
 
 /** v2: all nesting levels default collapsed; ignore pre-collapse-default prefs. */
@@ -16,6 +14,7 @@ interface SidebarProps {
   currentRoute: string
   open: boolean
   onClose: () => void
+  triggerRef?: RefObject<HTMLElement | null>
 }
 
 /**
@@ -23,16 +22,31 @@ interface SidebarProps {
  * except config `expanded: true`; no active route). First paint / hydrate must
  * match that markup; personalization (active link + collapse prefs) runs after mount.
  */
-export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarProps) {
+export default function Sidebar({ nav, currentRoute, open, onClose, triggerRef }: SidebarProps) {
   const [personalized, setPersonalized] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<string>>(() =>
     initialCollapsedFolders(nav, ''),
   )
+  const [mobileViewport, setMobileViewport] = useState(false)
+  const asideRef = useRef<HTMLElement>(null)
+  useModalFocus(open && mobileViewport, asideRef, onClose, triggerRef)
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1024px)')
+    const sync = () => {
+      setMobileViewport(media.matches)
+      if (!media.matches) onClose()
+    }
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     let next = initialCollapsedFolders(nav, currentRoute)
     try {
-      const raw = localStorage.getItem(STORAGE_KEY)
+      const raw = getStorage(STORAGE_KEY)
       if (raw) {
         const parsed: unknown = JSON.parse(raw)
         if (Array.isArray(parsed)) {
@@ -44,13 +58,10 @@ export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarPro
         }
       }
     } catch {
-      // Ignore malformed or unavailable storage.
+      // Ignore malformed storage.
     }
 
-    for (const id of [
-      ...ancestorFolderIds(nav, currentRoute),
-      ...folderIdsForRoute(nav, currentRoute),
-    ]) {
+    for (const id of folderIdsForRoute(nav, currentRoute)) {
       next.delete(id)
     }
     setCollapsed(next)
@@ -62,22 +73,13 @@ export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarPro
       const next = new Set(previous)
       if (next.has(id)) next.delete(id)
       else next.add(id)
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify([...next]))
-      } catch {
-        // Ignore unavailable storage.
-      }
+      setStorage(STORAGE_KEY, JSON.stringify([...next]))
       return next
     })
   }
 
   const activeRoute = personalized ? currentRoute : ''
-  const activeFolders = personalized
-    ? new Set([
-        ...ancestorFolderIds(nav, currentRoute),
-        ...folderIdsForRoute(nav, currentRoute),
-      ])
-    : new Set<string>()
+  const activeFolders = new Set(folderIdsForRoute(nav, activeRoute))
 
   return (
     <>
@@ -86,10 +88,11 @@ export default function Sidebar({ nav, currentRoute, open, onClose }: SidebarPro
         className={`sidebar-scrim${open ? ' is-open' : ''}`}
         aria-label="Close navigation"
         aria-hidden={!open}
+        data-modal-backdrop
         tabIndex={-1}
         onClick={onClose}
       />
-      <aside className={`sidebar${open ? ' is-open' : ''}`} aria-label="Documentation navigation">
+      <aside ref={asideRef} className={`sidebar${open ? ' is-open' : ''}`} aria-label="Documentation navigation">
         <div className="sidebar-mobile-header">
           <span>Navigation</span>
           <button type="button" className="icon-button" aria-label="Close navigation" onClick={onClose}>

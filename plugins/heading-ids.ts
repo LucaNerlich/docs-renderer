@@ -12,11 +12,56 @@ type HeadingData = {
   [key: string]: unknown
 }
 
-/** Read an id previously applied by `applyHeadingIds` / `remarkHeadingIds`. */
+/** Read an id previously applied by `applyHeadingIds`. */
 export function readHeadingId(node: Heading): string | undefined {
   const data = node.data as HeadingData | undefined
   const id = data?.hProperties?.id
   return typeof id === 'string' && id ? id : undefined
+}
+
+const issuedBySlugger = new WeakMap<object, Set<string>>()
+
+function issuedIds(slugger: object): Set<string> {
+  let issued = issuedBySlugger.get(slugger)
+  if (!issued) {
+    issued = new Set()
+    issuedBySlugger.set(slugger, issued)
+  }
+  return issued
+}
+
+/**
+ * Heading id as rehype-slug assigns it: explicit `{#id}` wins and is reserved
+ * in the slugger so a later auto heading gets a distinct id. A colliding
+ * explicit id gets a numeric suffix instead of duplicating an earlier id.
+ */
+export function headingDomId(
+  node: Heading,
+  text: string,
+  slugger: { slug: (value: string) => string },
+): string {
+  const issued = issuedIds(slugger)
+  const explicit = readHeadingId(node)
+  if (explicit) {
+    let id = explicit
+    if (issued.has(id)) {
+      let suffix = 1
+      while (issued.has(`${explicit}-${suffix}`)) suffix += 1
+      id = `${explicit}-${suffix}`
+    }
+    slugger.slug(explicit)
+    issued.add(id)
+    return id
+  }
+  const id = slugger.slug(text)
+  issued.add(id)
+  return id
+}
+
+/** Store a computed heading id so remark-rehype/rehype-slug keep it verbatim. */
+export function setHeadingId(node: Heading, id: string): void {
+  const data = (node.data ?? {}) as HeadingData
+  node.data = { ...data, hProperties: { ...data.hProperties, id } }
 }
 
 /**
@@ -27,17 +72,8 @@ export function applyHeadingIds(tree: Root): void {
   visit(tree, 'heading', (node: Heading) => {
     const id = takeTrailingHeadingId(node)
     if (!id) return
-    const data = (node.data ?? {}) as HeadingData
-    const hProperties = { ...data.hProperties, id }
-    node.data = { ...data, hProperties }
+    setHeadingId(node, id)
   })
-}
-
-/** Remark plugin: apply before TOC extract and rehype-slug. */
-export function remarkHeadingIds() {
-  return (tree: Root) => {
-    applyHeadingIds(tree)
-  }
 }
 
 function takeTrailingHeadingId(node: Heading): string | undefined {

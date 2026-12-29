@@ -9,12 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The search field is a native `<input type="search">`. `@react-spectrum/s2`, `unplugin-parcel-macros` and `gray-matter` are no longer dependencies; frontmatter is parsed with `yaml`.
+- Mermaid export menus are a shared React component built on the HTML `popover` attribute.
+- Search and the image lightbox share one lazy-loading helper, and the search dialog has a single frame for its loading, error and ready states.
+- Demo islands are registered once in `src/demos/registry.ts`.
+- Build scripts are TypeScript (`scripts/prerender.ts`), and the docs and search-chunk plugins drop redundant passes and options.
+
 - CSS design tokens moved to `src/styles/tokens.css` and cover colour, type, spacing, radii, shadows, layers, motion and layout. Component styles reference tokens instead of literal values, and all existing custom property names and `theme` overrides keep working.
 - Spacing, font sizes, weights, radii and shadows snap to a short token scale, so some UI spacing changes by 1-4px (for example sidebar rows, callout and code block padding). `--code-bg` and `--code-border` now default to `--bg-muted` and `--border`.
 - The first breadcrumb shows a home icon instead of the site title. Screen readers still announce the site title, and search breadcrumbs are unchanged.
 
 ### Fixed
 
+- Upstreamed fixes from lucanerlich.com: path containment, route validation, heading-id collisions, safe prerender replacement, and focus and navigation handling in the app shell.
 - Pandoc / Obsidian trailing heading ids (`## Title {#custom-id}`) are stripped from heading text and TOC labels, and applied as the HTML `id` (rehype-slug keeps authored ids). Plain headings still get github-slugger ids.
 - Search snippets no longer show raw HTML such as rendered Mermaid `<figure>` / `<svg>` markup or demo island tags. Raw HTML is left out of indexed text and section titles, while text between inline tags is still indexed.
 - The focused search input shows a single rounded focus ring in the theme `--focus-ring` token, instead of a rectangular native outline inside Spectrum's ring.

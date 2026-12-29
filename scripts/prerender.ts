@@ -5,7 +5,8 @@ import {
   CHROME_SIDEBAR_PATH,
   CHROME_TOPBAR_PATH,
   replaceChromeWithIncludes,
-} from './chrome-ssi.mjs'
+} from './chrome-ssi.ts'
+import { inject } from './prerender-inject.ts'
 
 const root = process.cwd()
 const distDir = path.resolve(root, process.env.DOCS_DIST_DIR ?? 'dist')
@@ -69,38 +70,3 @@ console.log(
   `Prerendered ${written} documentation pages to ${path.relative(root, distDir)}/ ` +
     `(shared chrome → assets/chrome/)`,
 )
-
-function inject(template, { body, title, description, route }) {
-  const safeTitle = escapeHtml(title)
-  const safeDescription = escapeHtml(description)
-  const safeRoute = escapeHtml(route)
-
-  let html = template.replace(/<title>[\s\S]*?<\/title>/, `<title>${safeTitle}</title>`)
-  html = html.replace(/<html([^>]*)>/, `<html$1 data-route="${safeRoute}">`)
-
-  const descriptionTag = `<meta name="description" content="${safeDescription}" />`
-  if (/<meta[^>]*name="description"[^>]*>/.test(html)) {
-    html = html.replace(/<meta[^>]*name="description"[^>]*>/, descriptionTag)
-  } else {
-    html = html.replace('</head>', `    ${descriptionTag}\n  </head>`)
-  }
-
-  const meta = [
-    `<meta property="og:title" content="${safeTitle}" />`,
-    `<meta property="og:description" content="${safeDescription}" />`,
-    `<meta property="og:type" content="website" />`,
-  ].join('\n    ')
-
-  html = html.replace('</head>', `    ${meta}\n  </head>`)
-  html = html.replace('<div id="root"></div>', `<div id="root">${body}</div>`)
-
-  return html
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}

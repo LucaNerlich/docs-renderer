@@ -16,8 +16,8 @@ The shortcode below mounts `CounterDemo` from the closed demo registry:
 
 ## Authoring
 
-1. Add a React component under `src/demos/`.
-2. Register its name in `src/demos/names.ts` and a lazy loader in `src/demos/registry.ts`.
+1. Add a React component named `*Demo.tsx` under `src/demos/`.
+2. Register its name and `*Demo.tsx` module path in `src/demos/registry.ts`.
 3. Embed it with `{{demo:YourDemoName}}` on its own line in Markdown.
 
 Unknown demo names fail the build. Shortcodes inside prose paragraphs (not alone) also fail the build.

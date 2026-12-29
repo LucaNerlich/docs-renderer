@@ -1,0 +1,28 @@
+.counter-demo-label {
+  margin: 0 0 0.85em;
+  color: var(--text);
+}
+
+.counter-demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.counter-demo-actions button {
+  appearance: none;
+  margin: 0;
+  padding: 0.45em 0.85em;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: var(--font-size-base);
+  cursor: pointer;
+}
+
+.counter-demo-actions button:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}

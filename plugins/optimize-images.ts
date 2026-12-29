@@ -5,6 +5,9 @@ import type { Plugin } from 'vite'
 
 export const RASTER_EXTENSIONS: ReadonlySet<string> = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif'])
 
+/** Output folder for docs images, relative to `dist/`. */
+export const DOCS_ASSET_DIR = 'assets/docs'
+
 /** Lightbox variants are already sized and encoded; the inline optimizer must skip them. */
 export const LIGHTBOX_VARIANT_SUFFIX = '.lightbox.webp'
 
@@ -15,33 +18,20 @@ const WEBP_MAX_DIMENSION = 16383
 const LIGHTBOX_BYTE_BUDGET = 4 * 1024 * 1024
 const LIGHTBOX_FALLBACK_QUALITIES = [65, 50]
 
-export interface ImageOptimizeOptions {
-  /** Set false or DOCS_OPTIMIZE_IMAGES=0 to skip. Default true. */
-  enabled?: boolean
-  /** Inline image width cap in pixels. Default 1920. */
-  maxWidth?: number
-  /** JPEG/WebP/AVIF quality 1–100. Default 80. */
-  quality?: number
-  /** Lightbox variant width cap for images wider than `maxWidth`. Default 8192. */
-  lightboxMaxWidth?: number
-}
-
 export interface ImageOptimizeSettings {
   maxWidth: number
   quality: number
   lightboxMaxWidth: number
 }
 
-/** Effective settings (env overrides options), or null when optimization is disabled. */
-export function resolveImageOptimizeSettings(
-  options: ImageOptimizeOptions = {},
-): ImageOptimizeSettings | null {
-  if (options.enabled === false || process.env.DOCS_OPTIMIZE_IMAGES === '0') return null
+/** Settings from the environment, or null when DOCS_OPTIMIZE_IMAGES=0. */
+export function resolveImageOptimizeSettings(): ImageOptimizeSettings | null {
+  if (process.env.DOCS_OPTIMIZE_IMAGES === '0') return null
   return {
-    maxWidth: readPositiveInt(process.env.DOCS_IMAGE_MAX_WIDTH) ?? options.maxWidth ?? 1920,
-    quality: readPositiveInt(process.env.DOCS_IMAGE_QUALITY) ?? options.quality ?? 80,
+    maxWidth: readPositiveInt(process.env.DOCS_IMAGE_MAX_WIDTH) ?? 1920,
+    quality: readPositiveInt(process.env.DOCS_IMAGE_QUALITY) ?? 80,
     lightboxMaxWidth: Math.min(
-      readPositiveInt(process.env.DOCS_LIGHTBOX_MAX_WIDTH) ?? options.lightboxMaxWidth ?? 8192,
+      readPositiveInt(process.env.DOCS_LIGHTBOX_MAX_WIDTH) ?? 8192,
       WEBP_MAX_DIMENSION,
     ),
   }
@@ -67,19 +57,6 @@ export function lightboxVariantSize(
     height: Math.max(1, Math.round(height * scale)),
   }
   return size.width > settings.maxWidth ? size : null
-}
-
-/**
- * Everything besides the source bytes that determines a variant's output.
- * Hashed into its file name so changed settings get a new immutable URL.
- */
-export function lightboxVariantKey(size: { width: number; height: number }, quality: number): string {
-  return [
-    `${size.width}x${size.height}`,
-    `webp-q${quality}`,
-    `fallback-${LIGHTBOX_FALLBACK_QUALITIES.join('-')}`,
-    `budget-${LIGHTBOX_BYTE_BUDGET}`,
-  ].join(':')
 }
 
 /** Encodes a lightbox variant as WebP at exactly `size`, within the byte budget where possible. */
@@ -116,13 +93,6 @@ export interface ImageOptimizeResult {
   after: number
 }
 
-export const OPTIMIZE_IMAGES_PLUGIN_NAME = 'docs-optimize-images'
-
-/** Exposed as `plugin.api` so the docs plugin sizes lightbox variants with the same settings. */
-export interface OptimizeImagesApi {
-  settings(): ImageOptimizeSettings | null
-}
-
 /**
  * Build-time raster optimizer for files Vite copied into `dist/` from `public/`.
  *
@@ -130,16 +100,13 @@ export interface OptimizeImagesApi {
  * whole job, sharp is lighter to depend on in Node, and it avoids shipping a
  * full multimedia toolchain for docs photos and screenshots.
  */
-export function optimizeImagesPlugin(options: ImageOptimizeOptions = {}): Plugin<OptimizeImagesApi> {
+export function optimizeImagesPlugin(): Plugin {
   let outDir = path.resolve(process.cwd(), 'dist')
   let isSsr = false
 
   return {
-    name: OPTIMIZE_IMAGES_PLUGIN_NAME,
+    name: 'docs-optimize-images',
     apply: 'build',
-    api: {
-      settings: () => resolveImageOptimizeSettings(options),
-    },
 
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir)
@@ -148,7 +115,7 @@ export function optimizeImagesPlugin(options: ImageOptimizeOptions = {}): Plugin
 
     async closeBundle() {
       if (isSsr) return
-      const settings = resolveImageOptimizeSettings(options)
+      const settings = resolveImageOptimizeSettings()
       if (!settings) return
 
       const results = await optimizeImagesInDir(outDir, settings)
@@ -180,16 +147,17 @@ export async function optimizeImagesInDir(
   return results
 }
 
-export async function optimizeImageFile(
-  file: string,
+export async function optimizeImageBuffer(
+  content: Buffer,
+  extension: string,
   options: { maxWidth: number; quality: number },
-): Promise<ImageOptimizeResult | null> {
-  const before = (await fs.stat(file)).size
-  const extension = path.extname(file).toLowerCase()
-
-  let pipeline = sharp(file, { failOn: 'none' }).rotate()
+): Promise<Buffer | null> {
+  const ext = extension.toLowerCase()
+  if (!RASTER_EXTENSIONS.has(ext)) return null
+  let pipeline = sharp(content, { failOn: 'none' }).rotate()
   const metadata = await pipeline.metadata()
-  const width = metadata.width ?? 0
+  if ((metadata.pages ?? 1) > 1) return null
+  const width = (metadata.autoOrient ?? metadata).width ?? 0
   if (width > options.maxWidth) {
     pipeline = pipeline.resize({
       width: options.maxWidth,
@@ -197,7 +165,7 @@ export async function optimizeImageFile(
     })
   }
 
-  switch (extension) {
+  switch (ext) {
     case '.jpg':
     case '.jpeg':
       pipeline = pipeline.jpeg({ quality: options.quality, mozjpeg: true })
@@ -216,10 +184,19 @@ export async function optimizeImageFile(
   }
 
   const output = await pipeline.toBuffer()
-  if (output.byteLength >= before) return null
+  return output.byteLength < content.byteLength ? output : null
+}
+
+export async function optimizeImageFile(
+  file: string,
+  options: { maxWidth: number; quality: number },
+): Promise<ImageOptimizeResult | null> {
+  const content = await fs.readFile(file)
+  const output = await optimizeImageBuffer(content, path.extname(file), options)
+  if (!output) return null
 
   await fs.writeFile(file, output)
-  return { file, before, after: output.byteLength }
+  return { file, before: content.byteLength, after: output.byteLength }
 }
 
 async function listRasterFiles(rootDir: string): Promise<string[]> {
@@ -236,11 +213,8 @@ async function listRasterFiles(rootDir: string): Promise<string[]> {
     for (const entry of entries) {
       const abs = path.join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (entry.name === 'assets' && path.basename(dir) === path.basename(rootDir)) {
-          // Still walk hashed Vite assets and public copies under dist/assets.
-          await walk(abs)
-          continue
-        }
+        const rel = path.relative(rootDir, abs).split(path.sep).join('/')
+        if (rel === DOCS_ASSET_DIR) continue
         await walk(abs)
         continue
       }
